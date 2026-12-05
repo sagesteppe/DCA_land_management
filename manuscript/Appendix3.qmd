@@ -22,9 +22,8 @@ format:
 #| include: false
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
                       fig.align = "center", dpi = 150)
-suppressPackageStartupMessages({library(dplyr); library(tidyr); library(ggplot2)})
+suppressPackageStartupMessages({library(dplyr); library(tidyr); library(ggplot2); library(lsed)})
 HERE <- ".." # this .qmd lives in manuscript/; repo root is ..
-library(lsed)                                                                 # metric helpers, now the lsed package
 for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) source(f)  # local figure palette & theme
 ```
 
@@ -35,31 +34,51 @@ for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) so
 ## so the across-seed spread of a metric is partition-to-partition noise, cleanly separated from
 ## prevalence. PR-AUC (ap_pointwise at the eval prevalence) is the reported metric; ROC-AUC
 ## (roc_auc, prevalence-invariant) is carried alongside only to show WHY we anchor on PR-AUC.
-d <- read.csv(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv")) |>
-  filter(calibration == "raw", design == "spatial_mapping", grepl("^1arc-Iteration1", model)) |>
-  select_replicates() |>  # N_REP seeds per P:A ratio (R/fn_replicates.R)
-  mutate(pa = round(as.numeric(sub(".*PA1:([0-9.]+)DO.*", "\\1", model))))
+d <- read.csv(
+    file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv")
+  ) |>
+  filter(
+    calibration == "raw", design == "spatial_mapping", 
+    grepl("^1arc-Iteration1", model)
+    ) |>
+  select_replicates() |> # N_REP seeds per P:A ratio (R/fn_replicates.R)
+  mutate(
+    pa = round(as.numeric(sub(".*PA1:([0-9.]+)DO.*", "\\1", model)))
+    )
 
 perm <- d |>
   group_by(model) |>
   filter(n_distinct(Presence) >= 2, n() >= 30) |>
-  summarise(pa = pa[1], seed = seed[1], eval_prev = mean(Presence),
-            pr  = ap_pointwise(Presence, prob, mean(Presence)),
-            auc = roc_auc(Presence, prob), .groups = "drop")
+  summarise(
+    pa = pa[1], 
+    seed = seed[1], 
+    eval_prev = mean(Presence),
+    pr  = ap_pointwise(Presence, prob, eval_prev),
+    auc = roc_auc(Presence, prob), 
+    .groups = "drop"
+    )
 
 cal <- perm |>
   group_by(pa) |>
-  summarise(nseed = n(), eval_prev = mean(eval_prev),
-            `PR-AUC`  = sd(pr),      # across-seed SD within the config
-            `ROC-AUC` = sd(auc),
-            pr_range  = diff(range(pr))) |>
+  summarise(
+    nseed = n(), 
+    eval_prev = mean(eval_prev),
+    `PR-AUC`  = sd(pr), # across-seed SD within the config
+    `ROC-AUC` = sd(auc),
+    pr_range  = diff(range(pr))
+    ) |>
   arrange(pa)
-write.csv(cal, file.path(HERE, "data", "analyses", "final", "App3_binormal_band_calibration.csv"), row.names = FALSE)
 
-SPREAD    <- median(cal[["PR-AUC"]])          # pooled default: typical across-seed PR-AUC SD
+write.csv(
+  cal, 
+  file.path(HERE, "data", "analyses", "final", "App3_binormal_band_calibration.csv"), 
+  row.names = FALSE
+  )
+
+SPREAD    <- median(cal[["PR-AUC"]]) # pooled default: typical across-seed PR-AUC SD
 pr_sd_pts <- 100 * SPREAD
-pr_swing  <- 100 * max(cal$pr_range)          # largest observed partition-to-partition PR-AUC swing
-auc_ratio <- cal[["ROC-AUC"]][cal$pa == 1] / cal[["ROC-AUC"]][cal$pa == 30]  # AUC spread shrinkage
+pr_swing  <- 100 * max(cal$pr_range) # largest observed partition-to-partition PR-AUC swing
+auc_ratio <- cal[["ROC-AUC"]][cal$pa == 1] / cal[["ROC-AUC"]][cal$pa == 30] # AUC spread shrinkage
 n_rep     <- as.integer(round(mean(cal$nseed)))
 
 ## Figure 1: across-seed metric spread vs P:A ratio. PR-AUC flat (supports one pooled default);
@@ -67,19 +86,39 @@ n_rep     <- as.integer(round(mean(cal$nseed)))
 long <- cal |>
   pivot_longer(c(`PR-AUC`, `ROC-AUC`), names_to = "metric", values_to = "sd") |>
   mutate(metric = factor(metric, levels = c("PR-AUC", "ROC-AUC")))
-hl <- tibble(metric = factor("PR-AUC", levels = c("PR-AUC", "ROC-AUC")), y = SPREAD)
+
+hl <- tibble(
+  metric = factor("PR-AUC", levels = c("PR-AUC", "ROC-AUC")), 
+  y = SPREAD
+  )
+
 p_cal <- ggplot(long, aes(pa, sd, colour = metric)) +
-  geom_hline(data = hl, aes(yintercept = y), linetype = "dashed", colour = cda_cols[["summary"]]) +
+  geom_hline(
+    data = hl, aes(yintercept = y), 
+    linetype = "dashed", colour = cda_cols[["summary"]]
+    ) +
   geom_point(size = 1.6, alpha = 0.8) +
   geom_smooth(method = "loess", se = FALSE, linewidth = 0.6, show.legend = FALSE) +
   facet_wrap(~metric, scales = "free_y") +
-  scale_colour_manual(values = c("PR-AUC" = cda_cols[["summary"]], "ROC-AUC" = cda_cols[["naive"]]),
-                      guide = "none") +
+  scale_colour_manual(
+    values = c(
+      "PR-AUC" = cda_cols[["summary"]], 
+      "ROC-AUC" = cda_cols[["naive"]]
+      ),
+    guide = "none"
+    ) +
   scale_x_log10() +
-  labs(x = "Training P:A ratio (1 : x)", y = "Across-seed SD of the metric",
-       title = "Variance in the reported metric") +
+  labs(
+    x = "Training P:A ratio (1 : x)", 
+    y = "Across-seed SD of the metric",
+    title = "Variance in the reported metric"
+    ) +
   theme_cda()
-ggsave(file.path(HERE, "figures", "binormal_band_calibration.png"), p_cal, width = 8.5, height = 4.2, dpi = 150)
+
+ggsave(
+  file.path(HERE, "figures", "binormal_band_calibration.png"), 
+  p_cal, width = 8.5, height = 4.2, dpi = 150
+  )
 ```
 
 **Situation.**
@@ -112,13 +151,13 @@ p_cal
 #| include: false
 ## (ii) Propagate the pooled spread into a decision-curve plausibility band for the example model,
 ## and overlay the model-free per-point bootstrap (nb_exact_ci) as the honest sampling band.
-PI <- 0.025                                        # target landscape prevalence (as Appendix 1)
-PT <- seq(0.005, 0.25, by = 0.005)                 # decision-relevant threshold range
-EX <- "1arc-Iteration1-PA1:25DO:0-Seed5401"        # same example model as Appendices 1-3
+PI <- 0.025                          # target landscape prevalence (as Appendix 1)
+PT <- seq(0.005, 0.25, by = 0.005)   # decision-relevant threshold range
+EX <- "1arc-Iteration1-PA1:25DO:0-Seed5401" # same example model as Appendices 1-3
 
 e   <- filter(d, model == EX)
 pih <- mean(e$Presence)
-pr  <- ap_pointwise(e$Presence, e$prob, pih)       # the single number a practitioner would report
+pr  <- ap_pointwise(e$Presence, e$prob, pih) # the single number a practitioner would report
 
 ## summary-route plausibility band: reported PR-AUC +/- the calibrated spread, propagated through mu.
 ## side = "both" here to shade the envelope; the function itself defaults to the lower edge alone.
@@ -129,22 +168,36 @@ mu   <- attr(band, "mu")
 set.seed(1)
 ci <- nb_exact_ci(e$Presence, e$prob, PI, PT, B = 999, level = 0.8, cores = 3)
 
-ta  <- nb_treat_all(PI, PT)
-df  <- tibble(pt = PT,
-              sum_mid = band$nb, sum_lo = band$lower, sum_hi = band$upper,
-              ex_mid = ci$nb, ex_lo = ci$lower, treat_all = ta)
-write.csv(df, file.path(HERE, "data", "analyses", "derived", "App3_binormal_band_example.csv"), row.names = FALSE)
+df <- tibble(
+  pt = PT,
+  sum_mid = band$nb, 
+  sum_lo = band$lower, 
+  sum_hi = band$upper,
+  ex_mid = ci$nb, 
+  ex_lo = ci$lower, 
+  treat_all = nb_treat_all(PI, PT)
+  )
+
+write.csv(
+  df, 
+  file.path(HERE, "data", "analyses", "derived", "App3_binormal_band_example.csv"), 
+  row.names = FALSE
+  )
 
 ## prose numbers at the "survey 5 to find 1" threshold
 PT_MARK  <- 0.20
 at       <- df[which.min(abs(df$pt - PT_MARK)), ]
-sum_w    <- 100 * (at$sum_hi - at$sum_lo)          # summary band full width (points of NB)
-ex_w     <- 100 * (at$ex_mid - at$ex_lo)           # per-point 80% lower gap
+sum_w    <- 100 * (at$sum_hi - at$sum_lo) # summary band full width (points of NB)
+ex_w     <- 100 * (at$ex_mid - at$ex_lo)  # per-point 80% lower gap
 lo_above <- df$pt[df$sum_lo <= df$treat_all | df$sum_lo <= 0]
-robust   <- length(lo_above) == 0                  # summary lower edge clears both references throughout?
+robust   <- length(lo_above) == 0 # summary lower edge clears both references throughout?
 
-cols <- c("Summary band" = cda_cols[["summary"]], "Per-point (bootstrap)" = cda_cols[["naive"]],
-          "Treat all" = cda_cols[["treat_all"]])
+cols <- c(
+  "Summary band" = cda_cols[["summary"]], 
+  "Per-point (bootstrap)" = cda_cols[["naive"]],
+  "Treat all" = cda_cols[["treat_all"]]
+  )
+
 p_band <- ggplot(df, aes(pt)) +
   geom_hline(yintercept = 0, colour = cda_cols[["treat_none"]], linewidth = 0.7) +
   geom_vline(xintercept = PT_MARK, colour = "grey55", linetype = "dotted") +
@@ -156,12 +209,22 @@ p_band <- ggplot(df, aes(pt)) +
   scale_fill_manual(values = cols, name = NULL) +
   scale_colour_manual(values = cols, name = NULL) +
   scale_x_continuous(labels = scales::percent) +
-  coord_cartesian(ylim = c(-0.01, 0.035)) +          # the decision region; clip treat-all's deep tail
-  labs(x = expression("Threshold probability  " * p[t]), y = "Net benefit",
-       title = "Summary-route decision curve with a calibrated plausibility band",
-       subtitle = sprintf("Example model, %.1f%% target. Band = reported PR-AUC +/- %.3f (pooled partition spread).", 100 * PI, SPREAD)) +
+  coord_cartesian(ylim = c(-0.01, 0.035)) + # the decision region; clip treat-all's deep tail
+  labs(
+    x = expression("Threshold probability  " * p[t]), 
+    y = "Net benefit",
+    title = "Summary-route decision curve with a calibrated plausibility band",
+    subtitle = sprintf(
+      "Example model, %.1f%% target. Band = reported PR-AUC +/- %.3f (pooled partition spread).", 
+      100 * PI, SPREAD
+      )
+    ) +
   theme_cda()
-ggsave(file.path(HERE, "figures", "binormal_band_example.png"), p_band, width = 8.5, height = 5, dpi = 150)
+
+ggsave(
+  file.path(HERE, "figures", "binormal_band_example.png"), 
+  p_band, width = 8.5, height = 5, dpi = 150
+  )
 ```
 
 Carried onto the decision curve, that metric uncertainty produces a narrow band that does not change the decision.

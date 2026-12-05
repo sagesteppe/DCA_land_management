@@ -22,11 +22,9 @@ format:
 #| include: false
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
                       fig.align = "center", dpi = 150)
-suppressPackageStartupMessages({library(sf); library(terra); library(gstat); library(ggplot2)})
+suppressPackageStartupMessages({library(sf); library(terra); library(gstat); library(ggplot2); library(lsed)})
 HERE <- ".." # this .qmd lives in manuscript/; repo root is ..
-if (requireNamespace("lsed", quietly = TRUE)) library(lsed)
 for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) source(f)  # palette & theme
-if (!exists("theme_cda")) theme_cda <- function() theme_minimal(base_size = 12)
 ```
 
 **Situation.** The decision curves of the main text are pooled over the landscape. Net benefit is a sum of true- and false-positive counts, so it is invariant to *where*, geographically, a model's errors fall.
@@ -43,52 +41,82 @@ If residuals are autocorrelated, the structured part can be interpolated by resi
 ```{r residuals-compute}
 #| include: false
 ## reviewed field points with genuine labels (drop NA; cast mixed geometry to points).
-pts <- st_read(file.path(HERE, "data/example_model/occurrences/3m-presence-iter1.gpkg"), quiet = TRUE)
+pts <- st_read(
+  file.path(HERE, "data/example_model/occurrences/3m-presence-iter1.gpkg"), 
+  quiet = TRUE
+  )
 pts <- pts[!is.na(pts$Presenc), ]
+
 geo <- st_cast(st_centroid(st_geometry(pts)), "POINT")
 pts <- st_sf(Occurrence = as.integer(pts$Presenc), geometry = geo)
 
 ## predicted suitability from the model's surface, then the signed difference.
-r <- rast(file.path(HERE, "data/raster/prediction_surfaces/1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif"))
+r <- rast(
+  file.path(HERE, "data/raster/prediction_surfaces/1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif")
+  )
 pts$prob <- terra::extract(r, vect(pts))[, 2]
 pts <- pts[is.finite(pts$prob), ]
 pts$diff <- pts$Occurrence - pts$prob
 
 ## magnitude summary.
-ad <- abs(pts$diff)
-med_abs <- median(ad); mean_abs <- mean(ad); n_big <- sum(ad > 0.5); tot_var <- var(pts$diff)
+ad       <- abs(pts$diff)
+med_abs  <- median(ad)
+mean_abs <- mean(ad)
+n_big    <- sum(ad > 0.5)
+tot_var  <- var(pts$diff)
 
 ## two survey clusters (5 far-eastern singletons excluded from the cropped maps).
-xy <- as.data.frame(st_coordinates(pts)); xy$diff <- pts$diff
+xy <- as.data.frame(st_coordinates(pts))
+xy$diff    <- pts$diff
 xy$cluster <- ifelse(xy$Y < 4250000, "South", ifelse(xy$X < 360000, "NW", "drop"))
 
 diff_map <- function(grp, m = 800) {
-  d <- subset(xy, cluster == grp); d <- d[order(abs(d$diff)), ]   # large differences on top
+  d <- subset(xy, cluster == grp)
+  d <- d[order(abs(d$diff)), ] # large differences on top
+  
   ggplot(d, aes(X, Y, colour = diff, size = abs(diff))) +
     geom_point(alpha = 0.85) +
-    scale_colour_gradient2(low = "#2166AC", mid = "grey88", high = "#C0392B", midpoint = 0,
-                           limits = c(-1, 1), name = expression(y - hat(p))) +
+    scale_colour_gradient2(
+      low = "#2166AC", mid = "grey88", high = "#C0392B", 
+      midpoint = 0, limits = c(-1, 1), 
+      name = expression(y - hat(p))
+      ) +
     scale_size_continuous(range = c(0.6, 4), guide = "none") +
-    coord_sf(crs = 32613, datum = 32613,
-             xlim = range(d$X) + c(-m, m), ylim = range(d$Y) + c(-m, m), expand = FALSE) +
+    coord_sf(
+      crs = 32613, datum = 32613,
+      xlim = range(d$X) + c(-m, m), ylim = range(d$Y) + c(-m, m), 
+      expand = FALSE
+      ) +
     labs(x = NULL, y = NULL) +
-    theme_cda() + theme(legend.position = "bottom", axis.text = element_text(size = 7),
-                        legend.key.width = unit(1.1, "cm"))
+    theme_cda() + 
+    theme(
+      legend.position = "bottom", 
+      axis.text = element_text(size = 7),
+      legend.key.width = unit(1.1, "cm")
+      )
 }
-p_nw <- diff_map("NW"); p_south <- diff_map("South")
+
+p_nw    <- diff_map("NW")
+p_south <- diff_map("South")
 
 ## empirical variogram of the signed differences.
-v <- variogram(diff ~ 1, pts, cutoff = 3000, width = 150)
-gamma0 <- v$gamma[1]   # semivariance at the shortest lag
+v      <- variogram(diff ~ 1, pts, cutoff = 3000, width = 150)
+gamma0 <- v$gamma[1] # semivariance at the shortest lag
+
 p_vgm <- ggplot(v, aes(dist, gamma)) +
   geom_hline(yintercept = tot_var, linetype = "dashed", colour = "grey55") +
-  annotate("text", x = max(v$dist), y = tot_var, label = "total variance", vjust = -0.6,
-           hjust = 1, size = 3, colour = "grey45") +
+  annotate(
+    "text", x = max(v$dist), y = tot_var, 
+    label = "total variance", vjust = -0.6, hjust = 1, size = 3, colour = "grey45"
+    ) +
   geom_point(aes(size = np), colour = cda_cols[["naive"]]) +
   scale_size_continuous(range = c(1, 4), guide = "none") +
   coord_cartesian(ylim = c(0, max(v$gamma) * 1.1)) +
-  labs(x = "Separation distance (m)", y = "Semivariance",
-       title = "Empirical variogram of the signed residuals") +
+  labs(
+    x = "Separation distance (m)", 
+    y = "Semivariance",
+    title = "Empirical variogram of the signed residuals"
+    ) +
   theme_cda()
 ```
 

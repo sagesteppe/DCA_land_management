@@ -22,9 +22,8 @@ format:
 #| include: false
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
                       fig.align = "center", dpi = 150)
-suppressPackageStartupMessages({library(dplyr); library(ggplot2)})
+suppressPackageStartupMessages({library(dplyr); library(ggplot2); library(lsed)})
 HERE <- ".." # this .qmd lives in manuscript/; repo root is ..
-library(lsed)                                                                 # metric helpers, now the lsed package
 for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) source(f)  # local figure palette & theme
 ```
 
@@ -41,7 +40,7 @@ for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) so
 ## (b) is why hold-out cox calibration is the natural covariate to test (not a claim).
 PI   <- 0.025
 PT   <- seq(0.005, 0.25, by = 0.005) # decision-relevant threshold range for the gap
-GRID <- 3000                         # binormal integration grid
+GRID <- 3000 # binormal integration grid
 
 d <- read.csv(
     file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv")

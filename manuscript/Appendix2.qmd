@@ -22,9 +22,8 @@ format:
 #| include: false
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
                       fig.align = "center", dpi = 150)
-suppressPackageStartupMessages({library(dplyr); library(ggplot2)})
+suppressPackageStartupMessages({library(dplyr); library(ggplot2); library(lsed)})
 HERE <- ".." # this .qmd lives in manuscript/; repo root is ..
-library(lsed)                                                                 # metric helpers, now the lsed package
 for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) source(f)  # local figure palette & theme
 ```
 
@@ -44,61 +43,111 @@ Whether that envelope stays above both references determines whether the *decisi
 EX <- "1arc-Iteration1-PA1:25DO:0-Seed5401" # same example model as Appendices 1-2
 PT <- seq(0.001, 0.25, by = 0.002) # decision-relevant threshold range
 
-p <- read.csv(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv")) |>
+p <- read.csv(
+    file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv")
+  ) |>
   filter(calibration == "raw", design == "spatial_mapping")
-a <- read.csv(file.path(HERE, "data", "analyses", "derived", "holdout_point_aoa.csv")) |>
+
+a <- read.csv(
+    file.path(HERE, "data", "analyses", "derived", "holdout_point_aoa.csv")
+  ) |>
   select(model, point_id, DI, DI_thresh)
+
 m <- inner_join(p, a, by = c("model", "point_id")) |>
   mutate(extrap = DI > DI_thresh)
+
 e   <- filter(m, model == EX) # whole domain (naive, full hold-out)
-ind <- filter(e, !extrap)     # within AOA (in-domain points only)
+ind <- filter(e, !extrap) # within AOA (in-domain points only)
 
 ## Net-benefit envelope of the SDM (and of survey-all) as pi sweeps a prevalence band.
 band <- function(truth, prob, lo, hi, dom) {
-  prevs <- seq(lo, hi, length.out = 21); mid <- (lo + hi) / 2
-  M  <- sapply(prevs, function(pi) nb_exact(truth, prob, pi, PT))   # one SDM curve per prevalence
+  prevs <- seq(lo, hi, length.out = 21)
+  mid   <- (lo + hi) / 2
+  
+  # one curve per prevalence, one column each
+  M  <- sapply(prevs, function(pi) nb_exact(truth, prob, pi, PT))
   TA <- sapply(prevs, function(pi) nb_treat_all(pi, PT))
-  tibble(domain = dom, lo = lo, hi = hi, pt = PT,
-             sdm_lo = apply(M, 1, min),  sdm_hi = apply(M, 1, max),  sdm_mid = nb_exact(truth, prob, mid, PT),
-             ta_lo  = apply(TA, 1, min), ta_hi  = apply(TA, 1, max), ta_mid  = nb_treat_all(mid, PT))
+  
+  tibble(
+    domain = dom, lo = lo, hi = hi, pt = PT,
+    sdm_lo = apply(M, 1, min),  
+    sdm_hi = apply(M, 1, max),  
+    sdm_mid = nb_exact(truth, prob, mid, PT),
+    ta_lo  = apply(TA, 1, min), 
+    ta_hi  = apply(TA, 1, max), 
+    ta_mid = nb_treat_all(mid, PT)
+    )
 }
-DW <- "Whole domain  (prevalence 1-5%)"; DA <- "Within AOA  (prevalence 2-10%)"
-df <- bind_rows(band(e$Presence, e$prob, 0.01, 0.05, DW),
-                band(ind$Presence, ind$prob, 0.02, 0.10, DA)) |>
+
+DW <- "Whole domain  (prevalence 1-5%)"
+DA <- "Within AOA  (prevalence 2-10%)"
+
+df <- bind_rows(
+    band(e$Presence,   e$prob,   0.01, 0.05, DW),
+    band(ind$Presence, ind$prob, 0.02, 0.10, DA)
+  ) |>
   mutate(domain = factor(domain, levels = c(DW, DA)))
-write.csv(df, file.path(HERE, "data", "analyses", "derived", "App2_prevalence_sensitivity_envelope.csv"), row.names = FALSE)
+
+write.csv(
+  df, 
+  file.path(HERE, "data", "analyses", "derived", "App2_prevalence_sensitivity_envelope.csv"), 
+  row.names = FALSE
+  )
 
 ## Numbers for the prose: at the "survey 5 to find 1" threshold (p_t = 0.20), how wide is the band,
 ## and does the SDM envelope ever fall to or below the survey-none (0) / survey-all references?
 PT_MARK <- 0.20
+
 at_mark <- df |>
   group_by(domain) |>
   slice_min(abs(pt - PT_MARK), n = 1, with_ties = FALSE) |>
   ungroup() |>
   select(domain, sdm_lo, sdm_hi, ta_hi)
-w_lo <- filter(df, domain == DW, sdm_lo < 0); a_lo <- filter(df, domain == DA, sdm_lo < 0)
-whole_width <- 100 * with(filter(at_mark, domain == DW), sdm_hi - sdm_lo)
-aoa_width   <- 100 * with(filter(at_mark, domain == DA), sdm_hi - sdm_lo)
-whole_robust <- nrow(w_lo) == 0                      # SDM lower edge stays > 0 everywhere in domain?
-aoa_cross_pt <- if (nrow(a_lo)) 100 * min(a_lo$pt) else NA_real_  # first pt where AOA SDM edge dips < 0
+
+w_neg <- filter(df, domain == DW, sdm_lo < 0)
+a_neg <- filter(df, domain == DA, sdm_lo < 0)
+
+whole_width  <- 100 * with(filter(at_mark, domain == DW), sdm_hi - sdm_lo)
+aoa_width    <- 100 * with(filter(at_mark, domain == DA), sdm_hi - sdm_lo)
+whole_robust <- nrow(w_neg) == 0 # SDM lower edge stays > 0 everywhere in domain?
+aoa_cross_pt <- if (nrow(a_neg)) 100 * min(a_neg$pt) else NA_real_ # first pt where AOA SDM edge dips < 0
 
 p_prev <- ggplot(df, aes(pt)) +
   geom_hline(yintercept = 0, colour = cda_cols[["treat_none"]], linewidth = 0.7) +
   geom_vline(xintercept = PT_MARK, colour = "grey55", linetype = "dotted") +
   geom_ribbon(aes(ymin = ta_lo,  ymax = ta_hi,  fill = "Treat all"), alpha = 0.25) +
-  geom_ribbon(aes(ymin = sdm_lo, ymax = sdm_hi, fill = "SDM (per-point)"),        alpha = 0.35) +
+  geom_ribbon(aes(ymin = sdm_lo, ymax = sdm_hi, fill = "SDM (per-point)"), alpha = 0.35) +
   geom_line(aes(y = ta_mid,  colour = "Treat all"), linewidth = 0.5, linetype = "12") +
-  geom_line(aes(y = sdm_mid, colour = "SDM (per-point)"),        linewidth = 0.9) +
+  geom_line(aes(y = sdm_mid, colour = "SDM (per-point)"), linewidth = 0.9) +
   facet_wrap(~domain) +
-  scale_fill_manual(values = c("SDM (per-point)" = cda_cols[["naive"]], "Treat all" = cda_cols[["treat_all"]]), name = NULL) +
-  scale_colour_manual(values = c("SDM (per-point)" = cda_cols[["naive"]], "Treat all" = cda_cols[["treat_all"]]), name = NULL) +
+  scale_fill_manual(
+    values = c(
+      "SDM (per-point)" = cda_cols[["naive"]], 
+      "Treat all" = cda_cols[["treat_all"]]
+      ), 
+    name = NULL
+    ) +
+  scale_colour_manual(
+    values = c(
+      "SDM (per-point)" = cda_cols[["naive"]], 
+      "Treat all" = cda_cols[["treat_all"]]
+      ), 
+    name = NULL
+    ) +
   scale_x_continuous(labels = scales::percent) +
-  coord_cartesian(ylim = c(-0.02, 0.11)) +            # focus on the decision region; clip the deep negative tails
-  labs(x = expression("Threshold probability  " * p[t]), y = "Net benefit",
-       title = "Decision-curve sensitivity to the assumed landscape prevalence",
-       subtitle = "Band = net benefit as the prevalence sweeps its range; line = band midpoint") +
+  coord_cartesian(ylim = c(-0.02, 0.11)) + # focus on the decision region; clip the deep negative tails
+  labs(
+    x = expression("Threshold probability  " * p[t]), 
+    y = "Net benefit",
+    title = "Decision-curve sensitivity to the assumed landscape prevalence",
+    subtitle = "Band = net benefit as the prevalence sweeps its range; line = band midpoint"
+    ) +
   theme_cda()
-ggsave(file.path(HERE, "figures", "dca_prevalence_sensitivity.png"), p_prev, width = 9, height = 5, dpi = 150)
+
+ggsave(
+  file.path(HERE, "figures", "dca_prevalence_sensitivity.png"), 
+  p_prev, width = 9, height = 5, dpi = 150
+  )
 ```
 
 **Result.** The two contexts differ in their sensitivity to prevalence uncertainty. 
@@ -127,52 +176,105 @@ We fix a central true landscape prevalence in each context (3% whole landscape, 
 ## Note the ACTION at a given p_t (survey every unit above it) does not depend on pi -- only the net
 ## benefit you compute does. So this fan is the error in the *expected* benefit, and in whether the
 ## model still looks worthwhile, induced by a wrong prevalence; it is not a change in what is surveyed.
-ERR  <- c(-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75)
-TRUE_W <- 0.03; TRUE_A <- 0.06 # central true prevalence per context
+ERR    <- c(-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75)
+TRUE_W <- 0.03 # central true prevalence, whole landscape
+TRUE_A <- 0.06 # central true prevalence, within AOA
 
-fan <- function(truth, prob, true_pi, dom) bind_rows(lapply(ERR, function(er)
-  tibble(domain = dom, true_pi = true_pi, err = er, assumed = true_pi * (1 + er),
-         pt = PT, nb = nb_exact(truth, prob, true_pi * (1 + er), PT))))
-FW <- "Whole domain  (true prevalence 3%)"; FA <- "Within AOA  (true prevalence 6%)"
-fx <- bind_rows(fan(e$Presence, e$prob, TRUE_W, FW), fan(ind$Presence, ind$prob, TRUE_A, FA)) |>
-  mutate(domain = factor(domain, levels = c(FW, FA)),
-         errlab = factor(sprintf("%+.0f%%", 100 * err), levels = sprintf("%+.0f%%", 100 * ERR)))
-write.csv(fx, file.path(HERE, "data", "analyses", "derived", "App2_prevalence_misspecification_fan.csv"), row.names = FALSE)
+fan <- function(truth, prob, true_pi, dom) {
+  lapply(ERR, function(er) {
+    tibble(
+      domain = dom, true_pi = true_pi, err = er, 
+      assumed = true_pi * (1 + er), pt = PT, 
+      nb = nb_exact(truth, prob, true_pi * (1 + er), PT)
+      )
+  }) |>
+    bind_rows()
+}
+
+FW <- "Whole domain  (true prevalence 3%)"
+FA <- "Within AOA  (true prevalence 6%)"
+
+fx <- bind_rows(
+    fan(e$Presence,   e$prob,   TRUE_W, FW), 
+    fan(ind$Presence, ind$prob, TRUE_A, FA)
+  ) |>
+  mutate(
+    domain = factor(domain, levels = c(FW, FA)),
+    errlab = factor(
+      sprintf("%+.0f%%", 100 * err), 
+      levels = sprintf("%+.0f%%", 100 * ERR)
+      )
+    )
+
+write.csv(
+  fx, 
+  file.path(HERE, "data", "analyses", "derived", "App2_prevalence_misspecification_fan.csv"), 
+  row.names = FALSE
+  )
 
 ## Survey-all reference, drawn once at each context's TRUE prevalence: the benchmark the SDM must beat.
 ## The vertical gap from a (mis)specified SDM curve down to this line is the model's benefit over
 ## surveying everything, so a wrong prevalence is seen shrinking or inflating that gap.
-ref <- bind_rows(tibble(domain = FW, pt = PT, nb = nb_treat_all(TRUE_W, PT)),
-                 tibble(domain = FA, pt = PT, nb = nb_treat_all(TRUE_A, PT))) |>
+ref <- bind_rows(
+    tibble(domain = FW, pt = PT, nb = nb_treat_all(TRUE_W, PT)),
+    tibble(domain = FA, pt = PT, nb = nb_treat_all(TRUE_A, PT))
+  ) |>
   mutate(domain = factor(domain, levels = c(FW, FA)))
 
 ## Prose numbers: whole domain stays beneficial even at the worst underestimate; within the AOA the
 ## break-even threshold (where the drawn SDM curve crosses survey-none) moves a lot with the estimate.
-cross0 <- function(dt) { i <- which(dt$nb < 0)[1]; if (is.na(i)) NA_real_ else 100 * dt$pt[i] }
-whole_worst_pos <- with(filter(fx, domain == FW, err == -0.75), all(nb > 0))   # model still beats survey-none?
-a_true <- cross0(filter(fx, domain == FA, err == 0)); a_lo <- cross0(filter(fx, domain == FA, err == -0.5)); a_hi <- cross0(filter(fx, domain == FA, err == 0.5))
+cross0 <- function(dt) {
+  i <- which(dt$nb < 0)[1]
+  if (is.na(i)) NA_real_ else 100 * dt$pt[i]
+}
 
-pal <- setNames(colorRampPalette(c(cda_cols[["aoa"]], "grey80", cda_cols[["treat_all"]]))(length(ERR)),
-                sprintf("%+.0f%%", 100 * ERR))
-pal["+0%"] <- cda_cols[["treat_none"]]              # the true curve, drawn dark and heavy
+# model still beats survey-none?
+whole_worst_pos <- with(filter(fx, domain == FW, err == -0.75), all(nb > 0))
+
+a_true <- cross0(filter(fx, domain == FA, err == 0))
+a_lo   <- cross0(filter(fx, domain == FA, err == -0.5))
+a_hi   <- cross0(filter(fx, domain == FA, err == 0.5))
+
+pal <- setNames(
+  colorRampPalette(c(cda_cols[["aoa"]], "grey80", cda_cols[["treat_all"]]))(length(ERR)),
+  sprintf("%+.0f%%", 100 * ERR)
+  )
+pal["+0%"] <- cda_cols[["treat_none"]] # the true curve, drawn dark and heavy
+
 p_mis <- ggplot(fx, aes(pt, nb, colour = errlab)) +
   geom_hline(yintercept = 0, colour = cda_cols[["treat_none"]], linewidth = 0.7) +
   geom_vline(xintercept = PT_MARK, colour = "grey55", linetype = "dotted") +
-  geom_line(data = ref, aes(pt, nb, linetype = "Treat all"),
-            colour = cda_cols[["treat_all"]], linewidth = 0.7, inherit.aes = FALSE) +
+  geom_line(
+    data = ref, aes(pt, nb, linetype = "Treat all"),
+    colour = cda_cols[["treat_all"]], linewidth = 0.7, inherit.aes = FALSE
+    ) +
   geom_line(data = filter(fx, err != 0), linewidth = 0.6) +
   geom_line(data = filter(fx, err == 0), linewidth = 1.1) +
   facet_wrap(~domain) +
-  scale_colour_manual(name = "Prevalence estimate error", values = pal,
-                      guide = guide_legend(nrow = 2, order = 1)) +
-  scale_linetype_manual(name = NULL, values = c("Treat all" = "dashed"),
-                        guide = guide_legend(order = 2, override.aes = list(colour = cda_cols[["treat_all"]]))) +
+  scale_colour_manual(
+    name = "Prevalence estimate error", values = pal,
+    guide = guide_legend(nrow = 2, order = 1)
+    ) +
+  scale_linetype_manual(
+    name = NULL, values = c("Treat all" = "dashed"),
+    guide = guide_legend(
+      order = 2, 
+      override.aes = list(colour = cda_cols[["treat_all"]])
+      )
+    ) +
   scale_x_continuous(labels = scales::percent) +
   coord_cartesian(ylim = c(-0.02, 0.085)) +
-  labs(x = expression("Threshold probability  " * p[t]), y = "Net benefit",
-       title = "Decision curve drawn with a misspecified prevalence") +
+  labs(
+    x = expression("Threshold probability  " * p[t]), 
+    y = "Net benefit",
+    title = "Decision curve drawn with a misspecified prevalence"
+    ) +
   theme_cda()
-ggsave(file.path(HERE, "figures", "dca_prevalence_misspecification.png"), p_mis, width = 9, height = 5, dpi = 150)
+
+ggsave(
+  file.path(HERE, "figures", "dca_prevalence_misspecification.png"), 
+  p_mis, width = 9, height = 5, dpi = 150
+  )
 ```
 
 The per-point decision at a threshold does not depend on prevalence, so misspecifying it does not change *which* sites you survey; it only distorts the expected net benefit.

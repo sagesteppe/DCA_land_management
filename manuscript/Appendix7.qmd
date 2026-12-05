@@ -22,11 +22,9 @@ format:
 #| include: false
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
                       fig.align = "center", dpi = 150)
-suppressPackageStartupMessages({library(dplyr); library(ggplot2); library(terra)})
+suppressPackageStartupMessages({library(dplyr); library(ggplot2); library(terra); library(lsed)})
 HERE <- ".." # this .qmd lives in manuscript/; repo root is ..
-if (requireNamespace("lsed", quietly = TRUE)) library(lsed)                   # metric helpers (optional here)
 for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) source(f)  # local palette & theme
-if (!exists("theme_cda")) theme_cda <- function() theme_minimal(base_size = 12)
 ```
 
 **Situation.** Our watershed patch delineation splits a region of suitable habitat wherever two probability peaks (*cores*) are separated by a deep enough valley (a *neck*). 
@@ -43,18 +41,97 @@ We measured every core's prominence across a stratified sample of the patches la
 #| include: false
 ## Exact topological persistence of maxima for each sampled patch, pooled. Cached to data/analyses/ so the
 ## render is cheap; delete the three CSVs (or set force <- TRUE) to recompute.
-force   <- FALSE
-sens_spec <- 0.1125   # suitable-habitat threshold (landscape-anchored equal sens/spec, Platt scale); as Analyses.qmd
-f_prom  <- file.path(HERE, "data", "analyses", "derived", "App7_delta_prominence_sample.csv")
-f_surv  <- file.path(HERE, "data", "analyses", "final", "App7_delta_survival.csv")
-f_land  <- file.path(HERE, "data", "analyses", "final", "App7_delta_landscape_summary.csv")
+force     <- FALSE
+sens_spec <- 0.1125 # suitable-habitat threshold (landscape-anchored equal sens/spec, Platt scale); as Analyses.qmd
+
+f_prom <- file.path(HERE, "data", "analyses", "derived", "App7_delta_prominence_sample.csv")
+f_surv <- file.path(HERE, "data", "analyses", "final", "App7_delta_survival.csv")
+f_land <- file.path(HERE, "data", "analyses", "final", "App7_delta_landscape_summary.csv")
+
+## 8-neighbourhood offsets (row, column)
+dR <- c(-1, -1, -1, 0, 0, 1, 1, 1)
+dC <- c(-1,  0,  1, -1, 1, -1, 0, 1)
+
+## prominence of every non-global peak in one patch (superlevel-set union-find)
+## cells: raster cell indices of the patch; pr_v: probability per cell; nc, nr: raster dims
+persist_patch <- function(cells, pr_v, nc, nr) {
+  n <- length(cells)
+  if (n < 2) return(numeric(0))
+  
+  # process tallest first
+  v       <- pr_v[cells]
+  ord     <- order(v, decreasing = TRUE)
+  cells_o <- cells[ord]
+  v_o     <- v[ord]
+  r_o     <- (cells_o - 1L) %/% nc
+  c_o     <- (cells_o - 1L) %% nc
+  
+  # undirected edges between neighbouring cells of the patch
+  ei <- integer(0)
+  ej <- integer(0)
+  for (k in seq_along(dR)) {
+    nr2 <- r_o + dR[k]
+    nc2 <- c_o + dC[k]
+    ok  <- nr2 >= 0 & nr2 < nr & nc2 >= 0 & nc2 < nc
+    gnb <- ifelse(ok, nr2 * nc + nc2 + 1L, NA_integer_)
+    j   <- match(gnb, cells_o)
+    valid <- !is.na(j)
+    ei <- c(ei, which(valid))
+    ej <- c(ej, j[valid])
+  }
+  lo  <- pmin(ei, ej)
+  hi  <- pmax(ei, ej)
+  k   <- lo < hi
+  adj <- split(lo[k], hi[k]) # later-added node -> its taller neighbours
+  
+  parent <- integer(n)
+  birth  <- numeric(n)
+  added  <- logical(n)
+  find <- function(x) {
+    while (parent[x] != x) { 
+      parent[x] <<- parent[parent[x]]
+      x <- parent[x] 
+    }
+    x
+  }
+  
+  proms <- numeric(0)
+  for (t in seq_len(n)) {
+    parent[t] <- t
+    birth[t]  <- v_o[t]
+    added[t]  <- TRUE
+    
+    nb <- adj[[as.character(t)]]
+    if (is.null(nb)) next
+    nb <- nb[added[nb]]
+    if (!length(nb)) next
+    
+    roots <- unique(c(find(t), vapply(nb, find, integer(1))))
+    if (length(roots) == 1) next
+    
+    surv <- roots[which.max(birth[roots])]
+    dead <- roots[roots != surv]
+    proms <- c(proms, birth[dead] - v_o[t]) # prominence = peak - merging saddle
+    
+    for (d in dead) parent[d] <- surv
+    parent[find(t)] <- surv
+  }
+  proms
+}
 
 if (force || !all(file.exists(f_prom, f_surv, f_land))) {
   set.seed(1)
-  patch_id <- terra::rast(file.path(HERE, "data", "raster", "patches", "example-patches.tif"))
-  pr       <- terra::rast(file.path(HERE, "data", "raster", "prediction_surfaces",
-                                    "1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif"))
-  nc <- terra::ncol(patch_id); nr <- terra::nrow(patch_id)
+  patch_id <- terra::rast(
+    file.path(HERE, "data", "raster", "patches", "example-patches.tif")
+    )
+  pr <- terra::rast(
+    file.path(
+      HERE, "data", "raster", "prediction_surfaces", 
+      "1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif"
+      )
+    )
+  nc <- terra::ncol(patch_id)
+  nr <- terra::nrow(patch_id)
   ca <- prod(terra::res(patch_id))
 
   pid_v <- terra::values(patch_id)[, 1]
@@ -65,78 +142,53 @@ if (force || !all(file.exists(f_prom, f_surv, f_land))) {
 
   ## stratified sample across size classes (delta only bites where a patch can hold >1 core)
   pick <- function(ids, n) if (length(ids) <= n) ids else sample(ids, n)
-  samp <- c(pick(names(acres)[acres >= 2 & acres < 5], 80),
-            pick(names(acres)[acres >= 5 & acres < 10], 80),
-            names(acres)[acres >= 10])
-
-  dR <- c(-1,-1,-1, 0, 0, 1, 1, 1); dC <- c(-1, 0, 1,-1, 1,-1, 0, 1)   # 8-neighbourhood
-
-  ## prominence of every non-global peak in one patch (superlevel-set union-find)
-  persist_patch <- function(cells) {
-    n <- length(cells); if (n < 2) return(numeric(0))
-    v   <- pr_v[cells]
-    ord <- order(v, decreasing = TRUE)          # process tallest first
-    cells_o <- cells[ord]; v_o <- v[ord]
-    r_o <- (cells_o - 1L) %/% nc; c_o <- (cells_o - 1L) %% nc
-    ei <- integer(0); ej <- integer(0)
-    for (k in seq_along(dR)) {
-      nr2 <- r_o + dR[k]; nc2 <- c_o + dC[k]
-      ok  <- nr2 >= 0 & nr2 < nr & nc2 >= 0 & nc2 < nc
-      gnb <- ifelse(ok, nr2 * nc + nc2 + 1L, NA_integer_)
-      j   <- match(gnb, cells_o); valid <- !is.na(j)
-      ei <- c(ei, which(valid)); ej <- c(ej, j[valid])
-    }
-    lo <- pmin(ei, ej); hi <- pmax(ei, ej); k <- lo < hi
-    adj <- split(lo[k], hi[k])                   # later-added node -> its taller neighbours
-    parent <- integer(n); birth <- numeric(n); added <- logical(n)
-    find <- function(x) { while (parent[x] != x) { parent[x] <<- parent[parent[x]]; x <- parent[x] }; x }
-    proms <- numeric(0)
-    for (t in seq_len(n)) {
-      parent[t] <- t; birth[t] <- v_o[t]; added[t] <- TRUE
-      nb <- adj[[as.character(t)]]; if (is.null(nb)) next
-      nb <- nb[added[nb]]; if (!length(nb)) next
-      roots <- unique(c(find(t), vapply(nb, find, integer(1))))
-      if (length(roots) == 1) next
-      surv <- roots[which.max(birth[roots])]
-      dead <- roots[roots != surv]
-      proms <- c(proms, birth[dead] - v_o[t])    # prominence = peak - merging saddle
-      for (d in dead) parent[d] <- surv
-      parent[find(t)] <- surv
-    }
-    proms
-  }
+  samp <- c(
+    pick(names(acres)[acres >= 2 & acres < 5], 80),
+    pick(names(acres)[acres >= 5 & acres < 10], 80),
+    names(acres)[acres >= 10]
+    )
 
   rows <- vector("list", length(samp))
   for (i in seq_along(samp)) {
-    p <- persist_patch(by_patch[[ samp[i] ]])
-    if (length(p)) rows[[i]] <- tibble(patch = samp[i], acres = unname(acres[samp[i]]), prominence = p)
+    p <- persist_patch(by_patch[[ samp[i] ]], pr_v, nc, nr)
+    if (length(p)) {
+      rows[[i]] <- tibble(patch = samp[i], acres = unname(acres[samp[i]]), prominence = p)
+    }
   }
   prom_dt <- bind_rows(rows) |>
-    select(-patch)                                # keep it small; acres carried for stratified views
+    select(-patch) # keep it small; acres carried for stratified views
   write.csv(prom_dt, f_prom, row.names = FALSE)
 
   ## peak-survival curve: mean peaks/patch = 1 (global) + (#prominences > delta)/n_patches
   npatch <- length(samp)
   grid   <- seq(0, 0.25, by = 0.0025)
-  surv   <- tibble(delta = grid,
-                   peaks_per_patch = sapply(grid, function(d) 1 + sum(prom_dt$prominence > d) / npatch),
-                   n_patches = npatch)
+  surv   <- tibble(
+    delta = grid,
+    peaks_per_patch = sapply(grid, function(d) 1 + sum(prom_dt$prominence > d) / npatch),
+    n_patches = npatch
+    )
   write.csv(surv, f_surv, row.names = FALSE)
 
   ## landscape-level distribution (the relief delta competes against), computed once
   v  <- pr_v[!is.na(pr_v)]
   s  <- v[v >= sens_spec]
   qs <- c(0, .25, .5, .75, .9, .95, .99, .999, 1)
+  
   land <- tibble(
-    scope = c(rep("full", length(qs)), rep("suitable", length(qs))),
-    q = rep(qs, 2), value = unname(c(quantile(v, qs), quantile(s, qs)))) |>
+      scope = c(rep("full", length(qs)), rep("suitable", length(qs))),
+      q = rep(qs, 2), 
+      value = unname(c(quantile(v, qs), quantile(s, qs)))
+    ) |>
     bind_rows(
-      tibble(scope = "full", q = NA_real_, value = mean(v == 0)),            # mass at exactly 0
-      tibble(scope = "suitable", q = NA_real_, value = length(s)/length(v))) # suitable fraction
+      tibble(scope = "full", q = NA_real_, value = mean(v == 0)),             # mass at exactly 0
+      tibble(scope = "suitable", q = NA_real_, value = length(s) / length(v)) # suitable fraction
+      )
   write.csv(land, f_land, row.names = FALSE)
 }
 
-prom <- read.csv(f_prom); surv <- read.csv(f_surv); land <- read.csv(f_land)
+prom <- read.csv(f_prom)
+surv <- read.csv(f_surv)
+land <- read.csv(f_land)
 npatch <- surv$n_patches[1]
 ```
 
@@ -152,18 +204,22 @@ d_stop <- {
   g <- surv |>
     filter(round(delta, 3) %in% c(0.05, 0.10, 0.15, 0.20, 0.25)) |>
     arrange(desc(delta)) |>
-    mutate(added = c(NA, diff(peaks_per_patch)))   # cores gained by stepping delta DOWN into this row
+    mutate(added = c(NA, diff(peaks_per_patch))) # cores gained by stepping delta DOWN into this row
+  
   fb <- which(g$added > 1)[1]                      # first step that adds >1 core/patch
   if (is.na(fb)) min(g$delta) else g$delta[fb - 1] # the delta just before that step
 }
+
 ggplot(surv, aes(delta, peaks_per_patch)) +
   geom_line(linewidth = 1, colour = "#2b6cb0") +
   geom_vline(xintercept = 0.05, linetype = "dashed", colour = "grey45") +
   geom_vline(xintercept = d_stop, linetype = "dotted", colour = "#c05621", linewidth = 0.8) +
   scale_x_continuous(breaks = seq(0, 0.25, 0.05)) +
-  labs(x = expression("Prominence threshold  " * delta * "  (probability units)"),
-       y = "Mean cores recovered per patch",
-       title = "Cores recovered per delta: a smooth decay, not a staircase with a step") +
+  labs(
+    x = expression("Prominence threshold  " * delta * "  (probability units)"),
+    y = "Mean cores recovered per patch",
+    title = "Cores recovered per delta: a smooth decay, not a staircase with a step"
+    ) +
   theme_cda()
 ```
 
@@ -173,8 +229,11 @@ ggplot(surv, aes(delta, peaks_per_patch)) +
 ggplot(filter(prom, prominence > 1e-4), aes(log10(prominence))) +
   geom_histogram(bins = 60, fill = "grey55") +
   geom_vline(xintercept = log10(0.05), linetype = "dashed", colour = "grey30") +
-  labs(x = expression(log[10] * "(prominence)"), y = "cores",
-       title = "Prominence spectrum: one decaying tail, no gap") +
+  labs(
+    x = expression(log[10] * "(prominence)"), 
+    y = "cores",
+    title = "Prominence spectrum: one decaying tail, no gap"
+    ) +
   theme_cda()
 ```
 
@@ -186,7 +245,8 @@ knitr::kable(
     filter(round(delta, 3) %in% c(0, 0.01, 0.02, 0.05, 0.10, 0.15, 0.20, 0.25)) |>
     transmute(delta, peaks_per_patch = round(peaks_per_patch, 2)),
   col.names = c("delta", "mean cores / patch"),
-  caption = "Peaks recovered per patch at representative delta values.")
+  caption = "Peaks recovered per patch at representative delta values."
+  )
 ```
 
 The merge rate falls smoothly as `delta` grows and never flattens into a plateau.
@@ -223,10 +283,19 @@ Three anchors can set it, strongest first:
 g <- surv |>
   filter(round(delta, 3) %in% c(0.05, 0.10, 0.15, 0.20, 0.25)) |>
   arrange(desc(delta)) |>
-  transmute(delta, `mean cores / patch` = round(peaks_per_patch, 2),
-            `cores added by this step down` = round(c(NA, diff(peaks_per_patch)), 2))
-knitr::kable(g,
-             caption = sprintf("Top-down 0.05 search. Stop at the last delta before a step adds >1 core/patch: delta = %.2f.", d_stop))
+  transmute(
+    delta, 
+    `mean cores / patch` = round(peaks_per_patch, 2),
+    `cores added by this step down` = round(c(NA, diff(peaks_per_patch)), 2)
+    )
+
+knitr::kable(
+  g,
+  caption = sprintf(
+    "Top-down 0.05 search. Stop at the last delta before a step adds >1 core/patch: delta = %.2f.", 
+    d_stop
+    )
+  )
 ```
 
 ```{r stopping-note}
