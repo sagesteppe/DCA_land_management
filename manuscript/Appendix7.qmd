@@ -41,18 +41,19 @@ We measured every core's prominence across a stratified sample of the patches la
 
 ```{r delta-compute}
 #| include: false
-## Exact topological persistence of maxima for each sampled patch, pooled. Cached to data/ so the
+## Exact topological persistence of maxima for each sampled patch, pooled. Cached to data/analyses/ so the
 ## render is cheap; delete the three CSVs (or set force <- TRUE) to recompute.
 force   <- FALSE
-f_prom  <- file.path(HERE, "data", "delta_prominence_sample.csv")
-f_surv  <- file.path(HERE, "data", "delta_survival.csv")
-f_land  <- file.path(HERE, "data", "delta_landscape_summary.csv")
+sens_spec <- 0.1125   # suitable-habitat threshold (landscape-anchored equal sens/spec, Platt scale); as Analyses.qmd
+f_prom  <- file.path(HERE, "data", "analyses", "derived", "App7_delta_prominence_sample.csv")
+f_surv  <- file.path(HERE, "data", "analyses", "final", "App7_delta_survival.csv")
+f_land  <- file.path(HERE, "data", "analyses", "final", "App7_delta_landscape_summary.csv")
 
 if (force || !all(file.exists(f_prom, f_surv, f_land))) {
   set.seed(1)
-  patch_id <- terra::rast(file.path(HERE, "data", "raster", "example-patches.tif"))
-  pr       <- terra::rast(file.path(HERE, "data", "raster",
-                                    "1-3arc-Iteration1-PA1:35DO:0-Seed5001-Pr.tif"))
+  patch_id <- terra::rast(file.path(HERE, "data", "raster", "patches", "example-patches.tif"))
+  pr       <- terra::rast(file.path(HERE, "data", "raster", "prediction_surfaces",
+                                    "1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif"))
   nc <- terra::ncol(patch_id); nr <- terra::nrow(patch_id)
   ca <- prod(terra::res(patch_id))
 
@@ -124,14 +125,14 @@ if (force || !all(file.exists(f_prom, f_surv, f_land))) {
 
   ## landscape-level distribution (the relief delta competes against), computed once
   v  <- pr_v[!is.na(pr_v)]
-  s  <- v[v >= 0.45]
+  s  <- v[v >= sens_spec]
   qs <- c(0, .25, .5, .75, .9, .95, .99, .999, 1)
   land <- data.table(
-    scope = c(rep("full", length(qs)), rep("suitable>=0.45", length(qs))),
+    scope = c(rep("full", length(qs)), rep("suitable", length(qs))),
     q = rep(qs, 2), value = c(quantile(v, qs), quantile(s, qs)))
   land <- rbind(land,
     data.table(scope = "full", q = NA, value = mean(v == 0)),            # mass at exactly 0
-    data.table(scope = "suitable>=0.45", q = NA, value = length(s)/length(v)))  # suitable fraction
+    data.table(scope = "suitable", q = NA, value = length(s)/length(v)))  # suitable fraction
   fwrite(land, f_land)
 }
 
@@ -198,12 +199,12 @@ The absence of a scale is a property of the modelled suitability, not of the met
 ```{r land-values}
 #| include: false
 mass0   <- land[scope == "full" & is.na(q), value]
-suit_fr <- land[scope == "suitable>=0.45" & is.na(q), value]
-med_s   <- land[scope == "suitable>=0.45" & q == 0.5, value]
+suit_fr <- land[scope == "suitable" & is.na(q), value]
+med_s   <- land[scope == "suitable" & q == 0.5, value]
 ```
 
-These surfaces are raw model output, with no Platt correction and no AOA restriction.
-Across the landscape, `r sprintf("%.1f%%", 100*mass0)` of cells are exactly 0 and suitable habitat (≥0.45) is only `r sprintf("%.2f%%", 100*suit_fr)` of the landscape, decaying smoothly from the 0.45 floor (median `r sprintf("%.2f", med_s)`) out to 1.0.
+These surfaces are the Platt-corrected model output, with no AOA restriction.
+Across the landscape, `r sprintf("%.1f%%", 100*mass0)` of cells are exactly 0 and suitable habitat (≥`r sprintf("%.2f", sens_spec)`) is only `r sprintf("%.2f%%", 100*suit_fr)` of the landscape, decaying smoothly from the `r sprintf("%.2f", sens_spec)` floor (median `r sprintf("%.2f", med_s)`) out to 1.0.
 There is one absence mode at zero and no second presence mode, so the relief `delta` competes against is a smooth, skewed tail.
 
 **Conclusion.** `delta` has no analytical optimum: the prominence spectrum of a raw SDM surface is a continuous gradient, as expected.
@@ -227,5 +228,5 @@ knitr::kable(g[, .(delta, `mean cores / patch` = round(peaks_per_patch, 2), `cor
 # d_stop is computed in fig-survival and reused here; it is the recommended operational default.
 ```
 
-With the current threshold (`sens_spec = 0.45`), that rule lands on `delta` = `r d_stop`, so only the most prominent cores split and everything shallower is left whole.
+With the current threshold (`sens_spec` = `r sprintf("%.2f", sens_spec)`), that rule lands on `delta` = `r d_stop`, so only the most prominent cores split and everything shallower is left whole.
 The 10-acre subpatch cap already bounds unit *size*, so `delta` can run coarse and leave the rest to the area cap.

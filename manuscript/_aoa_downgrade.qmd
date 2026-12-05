@@ -9,11 +9,12 @@
 ## environmentally-similar absences). Both reweighted to the SAME prevalence, so the gap is purely the
 ## inflation from trivially rejecting easy, far-from-suitable extrapolation absences. No ground truth
 ## used (hold-out predictions + presences-only DI).
-EX <- "1arc-Iteration1-PA1:30DO:0-Seed5101"
+EX <- "1arc-Iteration1-PA1:25DO:0-Seed5401"
 PI <- 0.05                                        # in-AOA landscape prevalence (both curves)
 
-p <- fread(file.path(HERE, "data", "holdout_point_predictions.csv"))[calibration == "raw" & design == "spatial_mapping"]
-a <- fread(file.path(HERE, "data", "holdout_point_aoa.csv"))
+p <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv"))[calibration == "raw" & design == "spatial_mapping"]
+p <- select_replicates(p)  # N_REP seeds per P:A ratio; EX is always inside it
+a <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_aoa.csv"))
 m <- merge(p, a[, .(model, point_id, DI, DI_thresh)], by = c("model", "point_id")); m[, extrap := DI > DI_thresh]
 
 e <- m[model == EX]; ind <- e[extrap == FALSE]
@@ -43,7 +44,7 @@ ggsave(file.path(HERE, "figures", "dca_aoa_inflation.png"), p_aoa, width = 9, he
 
 ## ensemble ROC-AUC (prevalence-invariant), full vs in-domain
 ens <- m[, .(roc_full = roc_auc(Presence, prob), roc_in = roc_auc(Presence[!extrap], prob[!extrap])), by = model]
-fwrite(ens, file.path(HERE, "data", "aoa_roc_drop_by_model.csv"))
+fwrite(ens, file.path(HERE, "data", "analyses", "derived", "Analyses_aoa_roc_drop_by_model.csv"))
 
 n_models <- nrow(ens)
 pct_drop <- 100 * mean(ens$roc_in < ens$roc_full, na.rm = TRUE)

@@ -49,8 +49,9 @@ Finally we validate the summary-route band against the model-free per-point boot
 ## so the across-seed spread of a metric is partition-to-partition noise, cleanly separated from
 ## prevalence. PR-AUC (ap_pointwise at the eval prevalence) is the reported metric; ROC-AUC
 ## (roc_auc, prevalence-invariant) is carried alongside only to show WHY we anchor on PR-AUC.
-d <- fread(file.path(HERE, "data", "holdout_point_predictions.csv"))
+d <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv"))
 d <- d[calibration == "raw" & design == "spatial_mapping" & grepl("^1arc-Iteration1", model)]
+d <- select_replicates(d)  # N_REP seeds per P:A ratio (R/fn_replicates.R)
 d[, pa := round(as.numeric(sub(".*PA1:([0-9.]+)DO.*", "\\1", model)))]
 
 perm <- d[, {
@@ -66,7 +67,7 @@ cal <- perm[, .(nseed = .N, eval_prev = mean(eval_prev),
                 `PR-AUC`  = sd(pr),      # across-seed SD within the config
                 `ROC-AUC` = sd(auc),
                 pr_range  = diff(range(pr))), by = pa][order(pa)]
-fwrite(cal, file.path(HERE, "data", "binormal_band_calibration.csv"))
+fwrite(cal, file.path(HERE, "data", "analyses", "final", "App3_binormal_band_calibration.csv"))
 
 SPREAD    <- median(cal[["PR-AUC"]])          # pooled default: typical across-seed PR-AUC SD
 pr_sd_pts <- 100 * SPREAD
@@ -111,7 +112,7 @@ p_cal
 ## and overlay the model-free per-point bootstrap (nb_exact_ci) as the honest sampling band.
 PI <- 0.025                                        # target landscape prevalence (as Appendix 1)
 PT <- seq(0.005, 0.25, by = 0.005)                 # decision-relevant threshold range
-EX <- "1arc-Iteration1-PA1:30DO:0-Seed5101"        # same example model as Appendices 1-3
+EX <- "1arc-Iteration1-PA1:25DO:0-Seed5401"        # same example model as Appendices 1-3
 
 e   <- d[model == EX]
 pih <- mean(e$Presence)
@@ -130,7 +131,7 @@ ta  <- nb_treat_all(PI, PT)
 df  <- data.table(pt = PT,
                   sum_mid = band$nb, sum_lo = band$lower, sum_hi = band$upper,
                   ex_mid = ci$nb, ex_lo = ci$lower, treat_all = ta)
-fwrite(df, file.path(HERE, "data", "binormal_band_example.csv"))
+fwrite(df, file.path(HERE, "data", "analyses", "derived", "App3_binormal_band_example.csv"))
 
 ## prose numbers at the "survey 5 to find 1" threshold
 PT_MARK  <- 0.20

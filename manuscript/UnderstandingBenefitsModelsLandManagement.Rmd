@@ -7,7 +7,7 @@ author: |
   $^{3}$ Department of Environmental and Ocean Sciences, University of California San Diego, San Diego, California 92110, USA  
 abstract: |
   \noindent ## 300 words max
-keywords: ["spatial data science", "land management", "conservation", "rare plants", "landscape ecology"]
+keywords: ["land management", "conservation", "rare plants", "landscape ecology", "spatial data science"]
 orcid: |
   Reed Benkendorf https://orcid.org/0000-0003-3110-6687  
   Jeremie Fant https://orcid.org/0000-0001-9276-1111  
@@ -53,10 +53,10 @@ header-includes:
 ---
 
 # Abstract
-- Many ecological models are developed to guide land management, but they are rarely used in practice, partly because managers cannot tell what a model is worth for a given decision.
+- Many ecological models that are developed to guide land management are not explicitly used for decision making, partly because managers cannot tell how useful a model is for a given decision.
 - We adapt decision curve analysis (DCA), a method from clinical medicine, to compare a model with surveying or treating every site or none, across the level of risk a manager will accept.
-- We extend DCA from patients to landscapes by working with discrete habitat units, and show how to correct a model's reported performance to the true share of the landscape a species occupies.
-- For a rare Rocky Mountain plant, restricting a model to the area where it can reliably predict sharply lowers its apparent skill, yet a positive net benefit remains at the thresholds that matter for decisions.
+- We extend DCA from patients to landscapes by working with discrete habitat units, and show how to correct a model's reported performance to fraction of the landscape a species occupies.
+- For a rare Rocky Mountain plant, restricting a model to the geographic area where it is interpolating sharply lowers its apparent skill, yet a positive net benefit remains at decision relevant thresholds.
 - We show how to prioritise units for survey, and provide software and an online calculator so managers can ask what a model is worth before committing field crews.
 
 ```{r global-options, include=FALSE}
@@ -254,9 +254,7 @@ $$\frac{p_t}{1 - p_t} = \frac{\text{cost of one unsuccessful site survey}}{\text
 $$\text{Net benefit} = \underbrace{\frac{\text{occupied sites found}}{n}}_{\text{successes}} \;-\; \underbrace{\frac{\text{empty sites surveyed}}{n} \times \frac{p_t}{1 - p_t}}_{\text{cost of all unsuccessful site visits}}$$
 
 
-# Case Study - Species Distribution Models 
-
-## 4.1 Study System Background 
+## 4.0 Case Study - Species Distribution Models 
 
 *Eriogonum coloradense* Small (Polygonaceae) is an endemic buckwheat to the central Rocky Mountains of Colorado, USA. 
 It has roughly 22 populations, exhibits an bimodal elevational distribution, and is classified as S3/G3 by NatureServe. 
@@ -281,15 +279,15 @@ buffered_area_fn = function(x, dist){
 }
 
 area_iter0_occurrences = buffered_area_fn( ## from desk research
-  file.path('..', 'data', '3m-presence-iter0.gpkg'), dist = 50)
+  file.path('..', 'data', 'example_model', 'occurrences', '3m-presence-iter0.gpkg'), dist = 50)
 
 area_iter2_occurrences = buffered_area_fn( 
   ## after two rounds of pretty dense dist at 40 is generous. 
-  file.path('..', 'data', '3m-presence-iter2.gpkg'), dist = 40)
+  file.path('..', 'data', 'example_model', 'occurrences', '3m-presence-iter2.gpkg'), dist = 40)
 
 area_domain = terra::rast(
   file.path(
-    '..', 'data', 'raster', '1-3arc-Iteration1-PA1:35DO:0-Seed5001-Pr.tif')
+    '..', 'data', 'raster', 'prediction_surfaces', '1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif')
     ) |>
   # just to ensure NA cells from preds are not ignored
   # capture the bounding box
@@ -310,14 +308,14 @@ This gives a total area of `r round(area_iter0_occurrences*1.25, 2)` ha.
 The size of the modelled domain is `r round(area_domain, 2)` ha, and the size of the area of applicability (AOA) is THIS. 
 For $p_t$, we would be, and indeed were, happy to find one new (sub-)population every fifth sampling event (i.e. $p_t$ = 20%).
 
-## 4.2 | A priori approaches 
+## 4.1 | A priori approaches 
 
-### Naive Formulation 
+### 4.1.2 | Naive Formulation 
 
 The most accessible approach for a manager to calculate a DCA curve is to use metrics commonly reported in the literature, namely PR-AUC, recall (TPR), and false positive rate (FPR), along with an estimate of the species prevalence across the landscape (discussed in 'Using Summary Metrics').
 For managers with access to raw model objects and predictions (the predicted probabilities and the observed presence/absence in the evaluation set), a more accurate calculation is possible, because the full precision–recall curve is observed rather than reconstructed from a handful of summary values (discussed in 'Using Per-point Predictions').
 
-#### Using Summary Metrics
+#### 4.1.3 | Using Summary Metrics
 The most straightforward way to consider the benefits of using an SDM is to transform its PR-AUC, measured on the held-out evaluation set, to the estimated landscape prevalence of the rare species.
 This is possible because many modellers report PR-AUC [@sofaer2019prauc]. 
 
@@ -333,7 +331,7 @@ where $r$ is recall, $\text{FPR}(r)$ is the false positive rate at that recall, 
 Because recall and $\text{FPR}(r)$ are properties of the model's ROC and do not change with prevalence, the transform acts on precision alone: only the prevalence odds $O$ moves.
 Since PR-AUC is relative to the prevalence of the taxon across the landscape, values for rare species might be quite low. 
 
-#### Using Per-point Predictions 
+#### 4.1.4 | Using Per-point Predictions 
 The summary approach uses a binormal ROC, which assumes the model's scores for occupied and empty sites both follow Gaussian distributions.
 If a manager has access to the statistical model itself and the predicted probabilities for its evaluation set, the DCA curve can be calculated from the observed predictions, bypassing the binormal ROC's assumptions.
 Using the predictions allows direct counting of precision and net benefit at each threshold, after correcting for prevalence.  
@@ -357,7 +355,7 @@ Our simulations (Appendix 1) indicate that when a model was trained at a P:A rat
 When the P:A ratio is closer to the landscape prevalence, the summary route is adequate and the per-point route is unlikely to alter interpretations of the model's benefits. 
 The curves are also robust to moderate mis-estimation of the landscape prevalence itself (Appendix 2).
 
-#### Curve Uncertainty Metrics
+#### 4.1.5 | Curve Uncertainty Metrics
 
 A confidence interval around the DCA for the model can be calculated when a manager has the model's evaluation set.
 Notably, only the lower bound of the confidence interval is relevant for decision making, because only the difference between the treat all and treat none strategies affects the advantage of the model [@vickers2008decision].
@@ -402,7 +400,7 @@ Our work also shows that model evaluation using train/evaluation hold-outs is su
 # The raw-vs-recalibrated DCA (figures/dca_calibration.png, in-AOA) and its cox summary are built
 # in Analyses.qmd via _calibration_bias.qmd (costly join + package helpers); here we read the
 # one-row summary, as with patch_summary below.
-cal_summary    <- read.csv(file.path('..', 'data', 'calibration_bias_summary.csv'))
+cal_summary    <- read.csv(file.path('..', 'data', 'analyses', 'final', 'Main_calibration_bias_summary.csv'))
 cox_int_pool   <- cal_summary$cox_int_pool;   cox_slope_pool <- cal_summary$cox_slope_pool
 cox_int_in     <- cal_summary$cox_int_in;     cox_slope_in   <- cal_summary$cox_slope_in
 ```
@@ -435,7 +433,7 @@ Here we show the benefit of using an SDM to visit discrete units of its predicti
 ```{r patch delineation watershed}
 # The marker-controlled watershed patch delineation is run in Analyses.qmd (it is
 # costly, ~3e8 cells, and relies on WhiteboxTools); here we read its summary.
-patch_summary <- read.csv(file.path('..', 'data', 'patch_delineation_summary.csv'))
+patch_summary <- read.csv(file.path('..', 'data', 'analyses', 'final', 'Main_patch_delineation_summary.csv'))
 sens_spec <- patch_summary$sens_spec
 delta     <- patch_summary$delta
 n_patches <- patch_summary$n_patches
@@ -482,34 +480,36 @@ We also show how to address the two biases that reach the prediction surface: ca
 
 Finally, we describe how to convert a model's raster surface into discrete geographic units and rank them for field work.
 
-### Author Contributions
+# End Matter
+
+## Author Contributions
 
 R.C.B.: Conceptualization, Formal analysis, Investigation, Methodology, Software, Visualization, Writing.
 S.T. and J.B.F.: Writing.
 All authors read, revised and approved the final manuscript.
 
-### Acknowledgments 
+## Acknowledgments 
 
 None yet. 
 
-### Funding
+## Funding
 
 The authors have no funding to report.
 
-### Ethics Statement
+## Ethics Statement
 
 R.C.B. is a consultant. 
 
-### Conflicts of Interest
+## Conflicts of Interest
 
 The authors declare no conflicts of interest.
 
-### Data Availability Statement
+## Data Availability Statement
 
 All analysis code and occurrence data for this manuscript are available on [GitHub](REPO).
 The individual model objects used in this manuscript are available on [Zenodo](URL).
 
-### Supporting Information
+## Supporting Information
 
 1) Summary and Per-point DCA Curves Corrected to Landscape Prevalence Give Comparable Results
 2) Decision Curves Are Robust to Moderate Misestimation of Landscape Prevalence
@@ -520,7 +520,7 @@ The individual model objects used in this manuscript are available on [Zenodo](U
 7) Prominence Is a Heuristic for Patch Delineation, Not an Optimisable Parameter
 8) Units Can Be Prioritised with a Simple Additive Ranking Metric
 
-### target reviewers:
+## target reviewers:
 
 Helen Sofaer
 Jenica Allen
@@ -528,4 +528,4 @@ Tom Kaye
 
 \singlespace
 
-### References
+# References

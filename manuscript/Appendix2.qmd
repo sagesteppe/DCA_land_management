@@ -41,11 +41,11 @@ Whether that envelope stays above both references determines whether the *decisi
 
 ```{r prevalence-sensitivity}
 #| include: false
-EX <- "1arc-Iteration1-PA1:30DO:0-Seed5101" # same example model as Appendices 1-2
+EX <- "1arc-Iteration1-PA1:25DO:0-Seed5401" # same example model as Appendices 1-2
 PT <- seq(0.001, 0.25, by = 0.002) # decision-relevant threshold range
 
-p <- fread(file.path(HERE, "data", "holdout_point_predictions.csv"))[calibration == "raw" & design == "spatial_mapping"]
-a <- fread(file.path(HERE, "data", "holdout_point_aoa.csv"))
+p <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv"))[calibration == "raw" & design == "spatial_mapping"]
+a <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_aoa.csv"))
 m <- merge(p, a[, .(model, point_id, DI, DI_thresh)], by = c("model", "point_id")); m[, extrap := DI > DI_thresh]
 e   <- m[model == EX] # whole domain (naive, full hold-out)
 ind <- e[extrap == FALSE] # within AOA (in-domain points only)
@@ -63,7 +63,7 @@ DW <- "Whole domain  (prevalence 1-5%)"; DA <- "Within AOA  (prevalence 2-10%)"
 df <- rbind(band(e$Presence, e$prob, 0.01, 0.05, DW),
             band(ind$Presence, ind$prob, 0.02, 0.10, DA))
 df[, domain := factor(domain, levels = c(DW, DA))]
-fwrite(df, file.path(HERE, "data", "prevalence_sensitivity_envelope.csv"))
+fwrite(df, file.path(HERE, "data", "analyses", "derived", "App2_prevalence_sensitivity_envelope.csv"))
 
 ## Numbers for the prose: at the "survey 5 to find 1" threshold (p_t = 0.20), how wide is the band,
 ## and does the SDM envelope ever fall to or below the survey-none (0) / survey-all references?
@@ -130,7 +130,7 @@ FW <- "Whole domain  (true prevalence 3%)"; FA <- "Within AOA  (true prevalence 
 fx <- rbind(fan(e$Presence, e$prob, TRUE_W, FW), fan(ind$Presence, ind$prob, TRUE_A, FA))
 fx[, domain := factor(domain, levels = c(FW, FA))]
 fx[, errlab := factor(sprintf("%+.0f%%", 100 * err), levels = sprintf("%+.0f%%", 100 * ERR))]
-fwrite(fx, file.path(HERE, "data", "prevalence_misspecification_fan.csv"))
+fwrite(fx, file.path(HERE, "data", "analyses", "derived", "App2_prevalence_misspecification_fan.csv"))
 
 ## Survey-all reference, drawn once at each context's TRUE prevalence: the benchmark the SDM must beat.
 ## The vertical gap from a (mis)specified SDM curve down to this line is the model's benefit over

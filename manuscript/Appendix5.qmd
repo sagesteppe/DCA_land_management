@@ -87,7 +87,7 @@ res  <- lapply(1:10, sim_one)                         # 10 replicate landscapes
 allf <- rbindlist(lapply(res, `[[`, "frac"))
 allf[, weighting := factor(weighting, levels = c("equal", "importance"),
                            labels = c("equal weighting", "importance weighting"))]
-fwrite(allf, file.path(HERE, "data", "aoa_covariate_fraction.csv"))
+fwrite(allf, file.path(HERE, "data", "analyses", "derived", "App5_aoa_covariate_fraction.csv"))
 r1   <- res[[1]]                                      # representative landscape for the rings map
 
 ## summary + prose numbers (per weighting)

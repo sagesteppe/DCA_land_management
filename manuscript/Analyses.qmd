@@ -27,9 +27,9 @@ binormal ROC fit to the model's reported PR-AUC) overlaid on the exact per-point
 ## The hold-out sample is enriched (~0.52 presence), so we pass the landscape prevalence via
 ## dca()'s `prevalence=` (its case-control adjustment) rather than reweighting by hand.
 PI   <- 0.025
-EX   <- "1arc-Iteration1-PA1:30DO:0-Seed5101"   # spatial-mapping, 1:30 P:A (hold-out prev ~3.3%)
+EX   <- "1arc-Iteration1-PA1:25DO:0-Seed5401"   # spatial-mapping, 1:25 P:A (hold-out prev ~3.9%)
 
-h <- read.csv(file.path(HERE, "data", "holdout_point_predictions.csv")) |>
+h <- read.csv(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv")) |>
   filter(model == EX, calibration == "raw", design == "spatial_mapping")
 
 PT_MARK <- 0.20 # "happy to survey 5 sites to find 1" -> p_t = 1/5
@@ -85,7 +85,7 @@ ggsave(file.path(HERE, "figures", "dca_baseline_dcurves.png"), p_baseline, width
 
 ```{r}
 #| label: fig-baseline-dca
-#| fig-cap: "Decision curve for one SDM (1:30 P:A, evaluation set prevalence ~3.3%) at 2.5% landscape prevalence. The per-point and summary-metric routes track closely for this model; the marked point is the net benefit at the \"treat five to find one\" threshold."
+#| fig-cap: "Decision curve for one SDM (1:25 P:A, evaluation set prevalence ~3.9%) at 2.5% landscape prevalence. The per-point and summary-metric routes track closely for this model; the marked point is the net benefit at the \"treat five to find one\" threshold."
 p_baseline
 ```
 
@@ -99,7 +99,7 @@ suitable absences. (The ROC-AUC drop across all models is quantified in Appendix
 {{< include _aoa_downgrade.qmd >}}
 
 <!-- Calibration bias: raw vs recalibrated per-point DCA on the same example model. Builds
-     figures/dca_calibration.png and data/calibration_bias_summary.csv (cox intercept/slope),
+     figures/dca_calibration.png and data/analyses/final/Main_calibration_bias_summary.csv (cox intercept/slope),
      consumed by the main text's "A perfect model?" section. -->
 
 {{< include _calibration_bias.qmd >}}
@@ -117,49 +117,54 @@ text's "pixels to patches" unit of analysis has concrete numbers behind it. Bina
 sensitivity–specificity threshold and run a marker-controlled watershed on the masked surface;
 cores separated by a probability drop of at least the prominence `delta` split into distinct
 patches. The watershed pipeline is costly (~3e8 cells) and relies on WhiteboxTools, so the
-delineated raster is cached to `data/raster/` with an input signature, and a compact summary is
-written to `data/patch_delineation_summary.csv` for the manuscript to read.
+delineated raster is cached to `data/raster/patches/` with an input signature, and a compact summary is
+written to `data/analyses/final/Main_patch_delineation_summary.csv` for the manuscript to read.
 
 ```{r patch-delineation}
 #| include: false
 # One wrapper call runs the whole pipeline: watershed -> patches -> banding ->
 # attributes -> polygons (survey_units() in R/fn_patches.R). It reads only the
 # suitable cells and caches the heavy steps (patch raster, unit raster, polygons)
-# in rdir on a signature of the inputs. Requires WhiteboxTools (whitebox::install_whitebox()).
+# in data/raster/ (patch_intermediates, patches) on a signature of the inputs. Requires WhiteboxTools (whitebox::install_whitebox()).
 suppressPackageStartupMessages({library(terra); library(whitebox)})
 whitebox::wbt_verbose(FALSE)
 
-sens_spec  <- 0.45                               # suitable-habitat threshold (prob units)
-delta      <- 0.05                               # watershed prominence (neck depth to split cores)
+# suitable-habitat threshold (Platt-corrected prob units): equal sensitivity and specificity, anchored to the landscape.
+# dismo equal_sens_spec is 0.0565 on the RAW scale (0.120 after Platt); matching sensitivity to specificity measured
+# against the surface at landscape prevalence 0.005% gives 0.1125.
+sens_spec  <- 0.1125
+delta      <- 0.025                              # watershed prominence (neck depth to split cores, prob units)
 min_area   <- 300                                # drop patches <= this area (m^2): un-surveyable slivers
-band_brks  <- c(0.45, 0.55, 0.7, 0.85, 1.0001)   # suitability band edges on the raw surface
+band_brks  <- c(sens_spec, 0.30, 0.40, 0.55, 1.0001)  # suitability band edges on the Platt-corrected surface
 band_minac <- c(2, 1, 0.5, 0)                    # per-band snap floors (ac): tighter as suitability rises
 trig_ac    <- 20                                 # only patches > this (ac) are banded
 maxcap_ac  <- 20                                 # geometric cap on any final unit (ac)
 
-rdir     <- file.path(HERE, "data", "raster")
-src_tif  <- file.path(rdir, "1-3arc-Iteration1-PA1:35DO:0-Seed5001-Pr.tif")
-occ_gpkg <- file.path(HERE, "data", "3m-presence-iter2.gpkg")
-aoa_di   <- file.path(rdir, "example-aoa-di.tif")  # DI surface; AOA tag computed only when present
+rdir_pred <- file.path(HERE, "data", "raster", "prediction_surfaces")
+rdir_work <- file.path(HERE, "data", "raster", "patch_intermediates")  # DEM/fill/flow-direction scratch
+rdir_out  <- file.path(HERE, "data", "raster", "patches")              # cached patch/unit rasters + signatures
+src_tif  <- file.path(rdir_pred, "1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif")
+occ_gpkg <- file.path(HERE, "data", "example_model", "occurrences", "3m-presence-iter2.gpkg")
+aoa_di   <- file.path(rdir_pred, "1arc-Iteration1-PA1:25DO:0-Seed5401-DI.tif")  # DI surface; AOA tag computed only when present
 
 banded <- survey_units(
   pr = src_tif, occ_pts = occ_gpkg, method = "band",
   sens_spec = sens_spec, delta = delta, min_area = min_area,
   band_brks = band_brks, band_minac = band_minac, trig_ac = trig_ac, maxcap_ac = maxcap_ac,
   aoa_di = if (file.exists(aoa_di)) aoa_di else NULL,
-  work_dir = rdir, cache_dir = rdir,
-  out_gpkg = file.path(HERE, "data", "subpatches_banded.gpkg"))
+  work_dir = rdir_work, cache_dir = rdir_out,
+  out_gpkg = file.path(HERE, "data", "prioritisation", "vector", "subpatches_banded.gpkg"))
 
 # ---- patch-level cuts (ground truth for the patch-scale DCA) ----
 # A presence below sens_spec lands off every patch; survey_units() counts those
 # (summary$n_points_off) rather than dropping them silently.
 write.csv(banded$patches[, c("patch", "prob_max", "prob_mean", "occupied")],
-          file.path(HERE, "data", "patch_predictions.csv"), row.names = FALSE)
+          file.path(HERE, "data", "analyses", "derived", "Analyses_patch_predictions.csv"), row.names = FALSE)
 write.csv(
   with(banded$summary,
        data.frame(sens_spec, delta, min_area, n_patches,
                   n_occupied = n_patches_occ, n_points, n_points_off)),
-  file.path(HERE, "data", "patch_delineation_summary.csv"), row.names = FALSE)
+  file.path(HERE, "data", "analyses", "final", "Main_patch_delineation_summary.csv"), row.names = FALSE)
 ```
 
 ## Subpatch delineation (survey units)
@@ -186,15 +191,8 @@ kmeans_units <- survey_units(
   sens_spec = sens_spec, delta = delta, min_area = min_area,
   max_area_ac = max_area_ac,
   aoa_di = if (file.exists(aoa_di)) aoa_di else NULL,
-  work_dir = rdir, cache_dir = rdir,
-  out_gpkg = file.path(HERE, "data", "subpatches.gpkg"))
-
-write.csv(
-  with(kmeans_units$summary,
-       data.frame(max_area_ac = max_area_ac, n_subpatches = n_units,
-                  n_patches_split = n_split, n_occupied = n_units_occ,
-                  n_in_aoa = n_in_aoa)),
-  file.path(HERE, "data", "subpatch_delineation_summary.csv"), row.names = FALSE)
+  work_dir = rdir_work, cache_dir = rdir_out,
+  out_gpkg = file.path(HERE, "data", "prioritisation", "vector", "subpatches.gpkg"))
 ```
 
 ## Subpatch delineation: suitability banding (alternative)
@@ -203,24 +201,13 @@ An alternative to the compact k-means cap above, carried on this branch as a reu
 delta investigation (Appendix 7) showed the prediction surface has no defensible prominence
 threshold, so instead of inventing splits we **stratify each oversized patch by fixed suitability
 bands**, then snap sub-threshold pieces into their highest-band contiguous neighbour, and finally
-cap anything still too big geometrically. Two deliberate choices: (1) the bands run on the **raw,
-uncalibrated** surface: the taxon is a ridge/talus endemic, so the linear high-suitability
-structure is *real habitat* and must not be smoothed away; (2) merge thresholds **tighten as
+cap anything still too big geometrically. Two deliberate choices: (1) the bands run on the **Platt-corrected**
+surface, which rescales probabilities monotonically and so keeps the rank order and the shape of
+the surface: the taxon is a ridge/talus endemic, so the linear high-suitability structure is
+*real habitat* and must not be smoothed away; (2) merge thresholds **tighten as
 suitability rises**, so the small, high-value ridge units are kept while the broad low aprons are
 cleaned of slivers. Band membership doubles as a per-unit priority tier. Base R only (no extra
 dependencies); cached like the rasters above.
-
-```{r subpatch-banding}
-#| include: false
-# Banding was already computed in the patch-delineation call above (object `banded`,
-# method = "band"): units, priority band (1 low .. 4 high from max suitability),
-# occupancy, acreage, and the subpatches_banded.gpkg are all produced there. Here we
-# only record the banding summary.
-write.csv(
-  with(banded$summary,
-       data.frame(n_units, n_high, n_occupied = n_units_occ, max_acres)),
-  file.path(HERE, "data", "subpatch_banding_summary.csv"), row.names = FALSE)
-```
 
 ## Conceptual decision curve (illustrative, backup)
 

@@ -52,9 +52,9 @@ PI   <- 0.025
 PT   <- seq(0.005, 0.25, by = 0.005)              # decision-relevant threshold range for the gap
 GRID <- 3000                                      # binormal integration grid
 
-d <- fread(file.path(HERE, "data", "holdout_point_predictions.csv"))
+d <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv"))
 d <- d[calibration == "raw" & design == "spatial_mapping"]
-d <- d[!(seed %in% c(5001, 5002, 5003))] # drop the 3-seed replicate; keep 5101-5801 reps
+d <- select_replicates(d)  # N_REP seeds per P:A ratio (R/fn_replicates.R)
 d[, pa_ratio := as.numeric(sub(".*PA1:([0-9.]+)DO.*", "\\1", model))]
 
 res <- d[, {
@@ -71,7 +71,7 @@ res <- d[, {
                gap_mean = mean(gap), gap_absmean = mean(abs(gap)))   # gap = binormal - exact
   }
 }, by = model]
-fwrite(res, file.path(HERE, "data", "binormal_vs_exact_sweep.csv"))
+fwrite(res, file.path(HERE, "data", "analyses", "derived", "App1_binormal_vs_exact_sweep.csv"))
 
 n_models <- nrow(res)
 spear_cox <- cor(res$cox_intercept, res$gap_mean, use = "complete.obs", method = "spearman")
@@ -117,9 +117,9 @@ mean_gap <- function(truth, prob, mu, pi_target) {
   mean(nb_binormal(mu, pi_target, pt) - nb_exact(truth, prob, pi_target, pt))
 }
 
-g <- fread(file.path(HERE, "data", "holdout_point_predictions.csv"))
+g <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv"))
 g <- g[calibration == "raw" & design == "spatial_mapping"]
-g <- g[!(seed %in% c(5001, 5002, 5003))]
+g <- select_replicates(g)
 g[, pa_ratio := round(as.numeric(sub(".*PA1:([0-9.]+)DO.*", "\\1", model)))]  # collapse ~1:1 cluster to 1
 
 ## fit mu once per model (anchored at its own evaluation prevalence + PR-AUC)
@@ -142,7 +142,7 @@ long <- rbindlist(lapply(seq_len(nrow(mods)), function(i) {
 }))
 long[, nat_prev := 1 / (1 + pa_ratio)]
 agg <- long[, .(gap = median(gap), n = .N), by = .(pa_ratio, nat_prev, target_prev)]
-fwrite(agg, file.path(HERE, "data", "gap_vs_target_prevalence.csv"))
+fwrite(agg, file.path(HERE, "data", "analyses", "final", "App1_gap_vs_target_prevalence.csv"))
 
 ## Fig A: gap vs target prevalence, one line per ratio; dots mark each ratio's natural prevalence
 markA <- long[, .(target_prev = nat_prev[1], gap = median(gap[which.min(abs(target_prev - nat_prev))])),

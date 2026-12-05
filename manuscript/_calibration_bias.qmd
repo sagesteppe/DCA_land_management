@@ -2,7 +2,7 @@
      text ("A perfect model?") so the figure and its cox statistics live in one place. The including
      document's setup chunk must already define HERE and load the fn_*.R helpers (nb_exact,
      nb_treat_all, cox_calibration), data.table and ggplot2. It leaves behind `p_cal` (the plot) and
-     writes data/calibration_bias_summary.csv (pooled / in-AOA / out-AOA cox intercept & slope). -->
+     writes data/analyses/final/Main_calibration_bias_summary.csv (pooled / in-AOA / out-AOA cox intercept & slope). -->
 
 ```{r calibration-bias}
 #| include: false
@@ -13,11 +13,11 @@
 ## to estimate calibration or a stable curve, so it is deliberately omitted. Net benefit is
 ## rank-blind-proof: raw and recalibrated share every AUC, yet their curves can differ because p_t and
 ## p-hat share a scale. Reweighted to the same prevalence as the AOA figure.
-EX <- "1arc-Iteration1-PA1:30DO:0-Seed5101"
+EX <- "1arc-Iteration1-PA1:25DO:0-Seed5401"
 PI <- 0.05
 
-p <- fread(file.path(HERE, "data", "holdout_point_predictions.csv"))[model == EX & design == "spatial_mapping"]
-a <- fread(file.path(HERE, "data", "holdout_point_aoa.csv"))
+p <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv"))[model == EX & design == "spatial_mapping"]
+a <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_aoa.csv"))
 m <- merge(p, a[, .(model, point_id, DI, DI_thresh)], by = c("model", "point_id"))
 m[, extrap := DI > DI_thresh]
 ind <- m[extrap == FALSE]                        # in-AOA (in-domain) points only
@@ -61,5 +61,5 @@ out <- data.table(
   prevalence     = PI,
   cox_int_pool   = cox_pool[["intercept"]], cox_slope_pool = cox_pool[["slope"]],
   cox_int_in     = cox_in[["intercept"]],   cox_slope_in   = cox_in[["slope"]])
-fwrite(out, file.path(HERE, "data", "calibration_bias_summary.csv"))
+fwrite(out, file.path(HERE, "data", "analyses", "final", "Main_calibration_bias_summary.csv"))
 ```

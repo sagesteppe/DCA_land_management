@@ -43,13 +43,13 @@ If residuals are autocorrelated, the structured part can be interpolated by resi
 ```{r residuals-compute}
 #| include: false
 ## reviewed field points with genuine labels (drop NA; cast mixed geometry to points).
-pts <- st_read(file.path(HERE, "data/3m-presence-iter1.gpkg"), quiet = TRUE)
+pts <- st_read(file.path(HERE, "data/example_model/occurrences/3m-presence-iter1.gpkg"), quiet = TRUE)
 pts <- pts[!is.na(pts$Presenc), ]
 geo <- st_cast(st_centroid(st_geometry(pts)), "POINT")
 pts <- st_sf(Occurrence = as.integer(pts$Presenc), geometry = geo)
 
 ## predicted suitability from the model's surface, then the signed difference.
-r <- rast(file.path(HERE, "data/raster/1-3arc-Iteration1-PA1:35DO:0-Seed5001-Pr.tif"))
+r <- rast(file.path(HERE, "data/raster/prediction_surfaces/1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif"))
 pts$prob <- terra::extract(r, vect(pts))[, 2]
 pts <- pts[is.finite(pts$prob), ]
 pts$diff <- pts$Occurrence - pts$prob
