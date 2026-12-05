@@ -469,7 +469,7 @@ This minimises the time a manager requires to evaluate and document how they par
 # Using DCA in Management Decisions
 
 To facilitate the uptake of our suggestions, we have prepared the package lsed (pronounced l-sed), built in R on the terra [@hijmans2026terra] and sf [@pebesma2018simple] packages, and ported to [Python](https://github.com/sagesteppe/lsed-py), with R vignettes [here](https://sagesteppe.github.io/lsed/). 
-For managers interested in applying DCA with only summary PR-AUC values, an interactive online calculator is available at [here](https://sagesteppe.github.io/DCA4Dummies/).
+For managers interested in applying DCA with only summary PR-AUC values, an interactive online calculator is available at [here](https://sagesteppe.github.io/DCA_land_management/).
 
 # Conclusion 
 A useful model guides decisions.

@@ -356,5 +356,5 @@ every appendix also ships with the manuscript.
 <p style="font-size:0.85rem;color:#898781">
 Built with <a href="https://quarto.org">Quarto</a> + Observable JS. Everything runs
 in your browser, nothing is sent anywhere. Source:
-<a href="https://github.com/sagesteppe/DCA4Dummies">github.com/sagesteppe/DCA4Dummies</a>.
+<a href="https://github.com/sagesteppe/DCA_land_management">github.com/sagesteppe/DCA_land_management</a>.
 </p>
