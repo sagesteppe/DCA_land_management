@@ -1,5 +1,5 @@
 ---
-title: "Decision Curve Analysis for Dummies"
+title: "Decision Curve Analysis for Land Managers"
 subtitle: "An interactive companion to the lsed methods"
 author: "sagesteppe"
 date: last-modified
@@ -333,8 +333,7 @@ of occupied sites among those surveyed; the manuscript uses the full simulation.
 
 ## Appendices
 
-Supporting analyses and derivations. Each opens in your browser; a typeset PDF of
-every appendix also ships with the manuscript.
+Supporting analyses and derivations.
 
 - [**Appendix 1**: Summary and Per-point DCA Curves Corrected to Landscape Prevalence Give Comparable Results](manuscript/Appendix1.html)
   Compares the cheap summary route (rebuilding the curve from a reported PR-AUC) with the exact per-point route.
