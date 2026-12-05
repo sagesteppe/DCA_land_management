@@ -3,24 +3,22 @@ title: "Analyses: figures and tables for the main text"
 date: last-modified
 ---
 
-The analyses behind the main-text decision-curve figures, in one place. Code is hidden; each
-chunk regenerates its figure under `figures/`.
+The analyses behind the main-text decision-curve figures, in one place.
+Code is hidden; each chunk regenerates its figure under `figures/`.
 
 ```{r setup}
 #| include: false
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
                       fig.align = "center", dpi = 150)
-suppressPackageStartupMessages({library(dcurves); library(dplyr); library(ggplot2); library(data.table)})
-HERE <- ".."                                      # this .qmd lives in manuscript/; repo root is ..
-library(lsed)                                                                 # metric helpers, now the lsed package
+suppressPackageStartupMessages({library(dcurves); library(dplyr); library(ggplot2)})
+HERE <- ".." # this .qmd lives in manuscript/; repo root is ..
+library(lsed) # metric helpers 
 for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) source(f)  # local figure palette & theme
 ```
 
 ## Baseline decision curve
 
-One SDM at a fixed landscape prevalence, the standard way (the `dcurves` package, so the
-canonical treat-all / treat-none references come along), with the summary-metric route (a
-binormal ROC fit to the model's reported PR-AUC) overlaid on the exact per-point curve.
+One SDM at a fixed landscape prevalence, the standard way (the `dcurves` package, so the canonical treat-all / treat-none references come along), with the summary-metric route (a binormal ROC fit to the model's reported PR-AUC) overlaid on the exact per-point curve.
 
 ```{r baseline}
 #| include: false
@@ -42,21 +40,33 @@ d <- dca(Presence ~ prob, data = h, prevalence = PI,
 ## its design prevalence, then read net benefit at the ROC point whose slope equals the cost ratio.
 ## ap_pointwise(), ap_binormal(), nb_binormal(): see R/fn_average_precision.R, R/fn_net_benefit.R
 pi_hold  <- mean(h$Presence)
-pr_hold  <- ap_pointwise(h$Presence, h$prob, pi_hold)      # the number a paper would report
+pr_hold  <- ap_pointwise(h$Presence, h$prob, pi_hold) # the number a paper would report
 mu_fit   <- uniroot(function(m) ap_binormal(m, pi_hold) - pr_hold, c(1e-3, 8))$root
-nb_bin   <- nb_binormal(mu_fit, PI, PT_GRID)               # best-achievable NB from the fitted ROC
+nb_bin   <- nb_binormal(mu_fit, PI, PT_GRID) # best-achievable NB from the fitted ROC
 
-lv <- c("SDM (per-point, exact)", "SDM (summary, binormal)",
-        "Treat all", "Treat none")
+lv <- c(
+  "SDM (per-point, exact)", 
+  "SDM (summary, binormal)",
+  "Treat all", "Treat none"
+  )
 nb <- as_tibble(d) |>
-  transmute(strategy = recode(as.character(label),
-                              "Treat All" = "Treat all",
-                              "Treat None" = "Treat none",
-                              "SDM" = "SDM (per-point, exact)"),
-            threshold, net_benefit) |>
-  bind_rows(tibble(strategy = "SDM (summary, binormal)",
-                   threshold = PT_GRID, net_benefit = nb_bin)) |>
+  transmute(
+    strategy = recode(
+      as.character(label),
+      "Treat All" = "Treat all",
+      "Treat None" = "Treat none",
+      "SDM" = "SDM (per-point, exact)"
+      ),
+    threshold, net_benefit
+    ) |>
+  bind_rows(
+    tibble(
+      strategy = "SDM (summary, binormal)",
+      threshold = PT_GRID, net_benefit = nb_bin
+      )
+    ) |>
   mutate(strategy = factor(strategy, levels = lv))
+
 is_ref  <- grepl("treat", nb$strategy)
 nb_mark <- nb$net_benefit[nb$strategy == "SDM (per-point, exact)"][
              which.min(abs(nb$threshold[nb$strategy == "SDM (per-point, exact)"] - PT_MARK))]
@@ -68,19 +78,28 @@ p_baseline <- ggplot(mapping = aes(threshold, net_benefit, colour = strategy)) +
   annotate("point", x = PT_MARK, y = nb_mark, colour = cda_cols[["naive"]], size = 2) +
   geom_line(data = nb[is_ref, ], aes(linetype = strategy), linewidth = 1.1) +
   geom_line(data = nb[!is_ref, ], linewidth = 0.8) +
-  scale_colour_manual(values = c("SDM (per-point, exact)" = cda_cols[["naive"]],
-                                 "SDM (summary, binormal)" = cda_cols[["summary"]],
-                                 "Treat all" = cda_cols[["treat_all"]],
-                                 "Treat none" = cda_cols[["treat_none"]]), name = NULL) +
+  scale_colour_manual(
+    values = c("SDM (per-point, exact)" = cda_cols[["naive"]],
+    "SDM (summary, binormal)" = cda_cols[["summary"]],
+    "Treat all" = cda_cols[["treat_all"]],
+    "Treat none" = cda_cols[["treat_none"]]), 
+    name = NULL
+  ) +
   scale_linetype_reference() +
   scale_x_continuous(labels = scales::percent) +
   coord_cartesian(ylim = c(-0.02, PI * 1.12)) +    # clip the deep treat-all tail, keep its zero-crossing
-  labs(x = expression("Threshold probability  " * p[t]), y = "Net benefit",
-       title = sprintf("Decision curve SDM at %.1f%% landscape prevalence", 100 * PI),
-       subtitle = "Per-point (raw predictions) vs the summary route (binormal from reported PR-AUC).") +
+  labs(
+    x = expression("Threshold probability  " * p[t]), 
+    y = "Net benefit",
+    title = sprintf("Decision curve SDM at %.1f%% landscape prevalence", 100 * PI),
+    subtitle = "Per-point (raw predictions) vs the summary route (binormal from reported PR-AUC)."
+    ) +
   theme_cda()
 
-ggsave(file.path(HERE, "figures", "dca_baseline_dcurves.png"), p_baseline, width = 9, height = 5, dpi = 150)
+ggsave(
+  file.path(HERE, "figures", "dca_baseline_dcurves.png"), 
+  p_baseline, width = 9, height = 5, dpi = 150
+  )
 ```
 
 ```{r}
@@ -89,20 +108,192 @@ ggsave(file.path(HERE, "figures", "dca_baseline_dcurves.png"), p_baseline, width
 p_baseline
 ```
 
+```{r cleanup-baseline}
+#| include: false
+rm(EX, PI, PT_GRID, PT_MARK, d, h, is_ref, lv, mu_fit, nb, nb_bin, nb_mark, pi_hold, pr_hold, p_baseline)
+```
+
 ## AOA downgrade: naive vs in-domain
 
-The same model scored two ways at 5% prevalence: *naive* on the full evaluation set, and *AOA-corrected*
-on the points inside the AOA only (presences vs the hard, environmentally similar absences), with both
-reweighted to the same prevalence. The gap is the inflation from easily discerned, far-from-
-suitable absences. (The ROC-AUC drop across all models is quantified in Appendix 4.)
+The same model scored two ways at 5% prevalence: *naive* on the full evaluation set, and *AOA-corrected* on the points inside the AOA only (presences vs the hard, environmentally similar absences), with both reweighted to the same prevalence.
+The gap is the inflation from easily discerned, far-from-suitable absences.
+(The ROC-AUC drop across all models is quantified in Appendix 4.)
 
-{{< include _aoa_downgrade.qmd >}}
+```{r aoa-downgrade}
+#| include: false
 
-<!-- Calibration bias: raw vs recalibrated per-point DCA on the same example model. Builds
-     figures/dca_calibration.png and data/analyses/final/Main_calibration_bias_summary.csv (cox intercept/slope),
-     consumed by the main text's "A perfect model?" section. -->
+EX <- "1arc-Iteration1-PA1:25DO:0-Seed5401"
+PI <- 0.05 # in-AOA landscape prevalence (both curves)
 
-{{< include _calibration_bias.qmd >}}
+p <- read.csv(
+    file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv")
+  ) |>
+  filter(calibration == "raw", design == "spatial_mapping") |>
+  select_replicates()  # N_REP seeds per P:A ratio; EX is always inside it
+
+a <- read.csv(
+    file.path(HERE, "data", "analyses", "derived", "holdout_point_aoa.csv")
+    ) |>
+  select(model, point_id, DI, DI_thresh)
+
+m <- inner_join(p, a, by = c("model", "point_id")) |>
+  mutate(extrap = DI > DI_thresh)
+
+e   <- filter(m, model == EX)
+ind <- filter(e, !extrap)
+pt_grid <- seq(0.001, 0.25, by = 0.002)
+lv  <- c(
+  "SDM: naive (full evaluation set)", 
+  "SDM: AOA-corrected (inside AOA)",
+  "Treat all", 
+  "Treat none"
+  )
+
+curves <- tibble(
+  pt = rep(pt_grid, 4),
+  nb = c(
+    nb_exact(e$Presence,   e$prob,   PI, pt_grid),
+    nb_exact(ind$Presence, ind$prob, PI, pt_grid),
+    nb_treat_all(PI, pt_grid),
+    rep(0, length(pt_grid))
+    ),
+  strategy = factor(rep(lv, each = length(pt_grid)), levels = lv)
+  )
+
+is_ref <- grepl("treat", curves$strategy, ignore.case = TRUE)
+
+p_aoa <- ggplot(mapping = aes(pt, nb, colour = strategy)) +
+  geom_line(data = curves[is_ref, ],  aes(linetype = strategy), linewidth = 1.0) +
+  geom_line(data = curves[!is_ref, ], linewidth = 0.9) +
+  scale_colour_manual(
+    values = c(
+      "SDM: naive (full evaluation set)" = cda_cols[["naive"]],
+      "SDM: AOA-corrected (inside AOA)"  = cda_cols[["aoa"]],
+      "Treat all"  = cda_cols[["treat_all"]],
+      "Treat none" = cda_cols[["treat_none"]]),
+    name = NULL) +
+  scale_linetype_reference() +
+  scale_x_continuous(labels = scales::percent) +
+  coord_cartesian(ylim = c(-0.03, PI * 1.08)) +
+  labs(
+    x = expression("Threshold probability  " * p[t]), 
+    y = "Net benefit",
+    title = sprintf("Naive vs AOA-corrected decision curve (prevalence %.1f%%)", 100 * PI),
+    subtitle = "The difference is due to easy pseudo-absences."
+    ) +
+  theme_cda()
+
+ggsave(
+  file.path(HERE, "figures", "dca_aoa_inflation.png"), 
+  p_aoa, width = 9, height = 5, dpi = 150
+)
+
+## ensemble ROC-AUC (prevalence-invariant), full vs in-domain. Read by Appendix 4.
+ens <- m |>
+  group_by(model) |>
+  summarise(
+    roc_full = roc_auc(Presence, prob),
+    roc_in   = roc_auc(Presence[!extrap], prob[!extrap]), 
+    .groups = "drop"
+    )
+
+write.csv(ens, 
+  file.path(
+    HERE, "data", "analyses", "derived", "Analyses_aoa_roc_drop_by_model.csv"
+  ), 
+  row.names = FALSE
+)
+```
+
+## Calibration bias: raw vs recalibrated
+
+The same model, within the AOA only: raw vs recalibrated per-point DCA.
+Builds `figures/dca_calibration.png` and `data/analyses/final/Main_calibration_bias_summary.csv` (cox intercept/slope), consumed by the main text's "A perfect model?" section.
+
+```{r calibration-bias}
+#| include: false
+## Calibration is a WITHIN-AOA property. The pooled cox fit on this model looks almost perfect
+## (intercept ~0.13, slope ~1.02), but it is dominated by the many far-extrapolation points; within
+## the AOA the model is mildly over-extreme (slope < 1). We draw the raw-vs-recalibrated decision
+## curve on the IN-AOA (in-domain) points only: out-of-AOA there are too few presences (a handful)
+## to estimate calibration or a stable curve, so it is deliberately omitted. Net benefit is
+## rank-blind-proof: raw and recalibrated share every AUC, yet their curves can differ because p_t and
+## p-hat share a scale. Reweighted to the same prevalence as the AOA figure.
+## Reuses EX, PI, pt_grid and `a` (AOA table) from the aoa-downgrade chunk above.
+p <- read.csv(
+  file.path(
+    HERE, "data", "analyses", "derived", "holdout_point_predictions.csv"
+    )
+  ) |>
+  filter(model == EX, design == "spatial_mapping")
+
+m <- inner_join(p, a, by = c("model", "point_id")) |>
+  mutate(extrap = DI > DI_thresh)
+ind <- filter(m, !extrap) # in-AOA (in-domain) points only
+
+## cox fit (on the RAW predictions): pooled vs in-AOA, the one-number summary of the bias.
+cox_of <- function(d) { cc <- cox_calibration(d$Presence, d$prob); c(intercept = cc[["cox_intercept"]], slope = cc[["cox_slope"]]) }
+cox_pool <- cox_of(filter(p,   calibration == "raw"))
+cox_in   <- cox_of(filter(ind, calibration == "raw"))
+
+raw <- filter(ind, calibration == "raw")
+cal <- filter(ind, calibration == "calibrated")
+lv  <- c("SDM: raw (as output)", "SDM: recalibrated", "Treat all", "Treat none")
+curves <- tibble(
+  pt = rep(pt_grid, 4),
+  nb = c(
+    nb_exact(raw$Presence, raw$prob, PI, pt_grid),
+    nb_exact(cal$Presence, cal$prob, PI, pt_grid),
+    nb_treat_all(PI, pt_grid),
+    rep(0, length(pt_grid))
+    ),
+  strategy = factor(rep(lv, each = length(pt_grid)), levels = lv)
+  )
+
+is_ref <- grepl("treat", curves$strategy, ignore.case = TRUE)
+
+p_cal <- ggplot(mapping = aes(pt, nb, colour = strategy)) +
+  geom_line(data = curves[is_ref, ],  aes(linetype = strategy), linewidth = 1.0) +
+  geom_line(data = curves[!is_ref, ], linewidth = 0.9) +
+  annotate(
+    "text", x = 0.005, y = PI * 1.05, 
+    hjust = 0, vjust = 1, size = 3, colour = "grey25",
+    label = sprintf("in-AOA cox intercept %.2f in-AOA cox slope %.2f", 
+      cox_in[["intercept"]], cox_in[["slope"]])
+    ) +
+  scale_colour_manual(
+    values = c("SDM: raw (as output)" = cda_cols[["summary"]], 
+    "SDM: recalibrated" = cda_cols[["naive"]],
+    "Treat all" = cda_cols[["treat_all"]], 
+    "Treat none" = cda_cols[["treat_none"]]),
+    name = NULL
+    ) +
+  scale_linetype_reference() +
+  scale_x_continuous(labels = scales::percent) +
+  coord_cartesian(ylim = c(-0.03, PI * 1.08)) +
+  labs(x = expression("Threshold probability  " * p[t]), y = "Net benefit",
+       title = sprintf("Calibration within the AOA: raw vs recalibrated (prevalence %.1f%%)", 100 * PI),
+       subtitle = sprintf("Within the AOA, the model predicts over-extreme (slope %.2f).", cox_in[["slope"]])) +
+  theme_cda()
+
+ggsave(
+  file.path(HERE, "figures", "dca_calibration.png"), 
+  p_cal, width = 9, height = 5, dpi = 150
+)
+
+## stash the cox summary so the main .Rmd (knitr, no shared env) can read it like patch_summary.
+write.csv(
+  data.frame(
+    prevalence = PI,
+    cox_int_pool = cox_pool[["intercept"]], 
+    cox_slope_pool = cox_pool[["slope"]],
+    cox_int_in   = cox_in[["intercept"]],   
+    cox_slope_in   = cox_in[["slope"]]
+    ),
+  file.path(HERE, "data", "analyses", "final", "Main_calibration_bias_summary.csv"), 
+  row.names = FALSE
+)
+```
 
 ```{r}
 #| label: fig-aoa-inflation
@@ -110,15 +301,17 @@ suitable absences. (The ROC-AUC drop across all models is quantified in Appendix
 p_aoa
 ```
 
+```{r cleanup-aoa-calibration}
+#| include: false
+## the AOA and calibration sections share EX, PI, pt_grid and the AOA table `a`; done with all of them
+rm(EX, PI, pt_grid, a, p, m, e, ind, ens, raw, cal, curves, lv, is_ref, cox_of, cox_pool, cox_in, p_aoa, p_cal)
+```
+
 ## Patch delineation (watershed)
 
-Delineate suitable-habitat patches on the example model's probability surface, so the main
-text's "pixels to patches" unit of analysis has concrete numbers behind it. Binarize at the
-sensitivity–specificity threshold and run a marker-controlled watershed on the masked surface;
-cores separated by a probability drop of at least the prominence `delta` split into distinct
-patches. The watershed pipeline is costly (~3e8 cells) and relies on WhiteboxTools, so the
-delineated raster is cached to `data/raster/patches/` with an input signature, and a compact summary is
-written to `data/analyses/final/Main_patch_delineation_summary.csv` for the manuscript to read.
+Delineate suitable-habitat patches on the example model's probability surface, so the main text's "pixels to patches" unit of analysis has concrete numbers behind it.
+Binarize at the sensitivity–specificity threshold and run a marker-controlled watershed on the masked surface; cores separated by a probability drop of at least the prominence `delta` split into distinct patches.
+The watershed pipeline is costly (~3e8 cells) and relies on WhiteboxTools, so the delineated raster is cached to `data/raster/patches/` with an input signature, and a compact summary is written to `data/analyses/final/Main_patch_delineation_summary.csv` for the manuscript to read.
 
 ```{r patch-delineation}
 #| include: false
@@ -133,24 +326,31 @@ whitebox::wbt_verbose(FALSE)
 # dismo equal_sens_spec is 0.0565 on the RAW scale (0.120 after Platt); matching sensitivity to specificity measured
 # against the surface at landscape prevalence 0.005% gives 0.1125.
 sens_spec  <- 0.1125
-delta      <- 0.025                              # watershed prominence (neck depth to split cores, prob units)
-min_area   <- 300                                # drop patches <= this area (m^2): un-surveyable slivers
+delta      <- 0.025 # watershed prominence (neck depth to split cores, prob units)
+min_area   <- 300 # drop patches <= this area (m^2): un-surveyable slivers
 band_brks  <- c(sens_spec, 0.30, 0.40, 0.55, 1.0001)  # suitability band edges on the Platt-corrected surface
-band_minac <- c(2, 1, 0.5, 0)                    # per-band snap floors (ac): tighter as suitability rises
-trig_ac    <- 20                                 # only patches > this (ac) are banded
-maxcap_ac  <- 20                                 # geometric cap on any final unit (ac)
+band_minac <- c(2, 1, 0.5, 0) # per-band snap floors (ac): tighter as suitability rises
+trig_ac    <- 20 # only patches > this (ac) are banded
+maxcap_ac  <- 20 # geometric cap on any final unit (ac)
 
 rdir_pred <- file.path(HERE, "data", "raster", "prediction_surfaces")
 rdir_work <- file.path(HERE, "data", "raster", "patch_intermediates")  # DEM/fill/flow-direction scratch
-rdir_out  <- file.path(HERE, "data", "raster", "patches")              # cached patch/unit rasters + signatures
+rdir_out  <- file.path(HERE, "data", "raster", "patches") # cached patch/unit rasters + signatures
 src_tif  <- file.path(rdir_pred, "1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif")
 occ_gpkg <- file.path(HERE, "data", "example_model", "occurrences", "3m-presence-iter2.gpkg")
 aoa_di   <- file.path(rdir_pred, "1arc-Iteration1-PA1:25DO:0-Seed5401-DI.tif")  # DI surface; AOA tag computed only when present
 
 banded <- survey_units(
-  pr = src_tif, occ_pts = occ_gpkg, method = "band",
-  sens_spec = sens_spec, delta = delta, min_area = min_area,
-  band_brks = band_brks, band_minac = band_minac, trig_ac = trig_ac, maxcap_ac = maxcap_ac,
+  pr = src_tif, 
+  occ_pts = occ_gpkg, 
+  method = "band",
+  sens_spec = sens_spec, 
+  delta =  delta, 
+  min_area = min_area,
+  band_brks = band_brks, 
+  band_minac = band_minac,
+  trig_ac = trig_ac, 
+  maxcap_ac = maxcap_ac,
   aoa_di = if (file.exists(aoa_di)) aoa_di else NULL,
   work_dir = rdir_work, cache_dir = rdir_out,
   out_gpkg = file.path(HERE, "data", "prioritisation", "vector", "subpatches_banded.gpkg"))
@@ -158,25 +358,31 @@ banded <- survey_units(
 # ---- patch-level cuts (ground truth for the patch-scale DCA) ----
 # A presence below sens_spec lands off every patch; survey_units() counts those
 # (summary$n_points_off) rather than dropping them silently.
-write.csv(banded$patches[, c("patch", "prob_max", "prob_mean", "occupied")],
-          file.path(HERE, "data", "analyses", "derived", "Analyses_patch_predictions.csv"), row.names = FALSE)
+write.csv(
+  banded$patches[, c("patch", "prob_max", "prob_mean", "occupied")],
+  file.path(
+    HERE, "data", "analyses", "derived", "Analyses_patch_predictions.csv"
+  ), 
+  row.names = FALSE
+)
+
 write.csv(
   with(banded$summary,
-       data.frame(sens_spec, delta, min_area, n_patches,
-                  n_occupied = n_patches_occ, n_points, n_points_off)),
+       data.frame(
+        sens_spec, delta, min_area, n_patches,
+        n_occupied = n_patches_occ, n_points, n_points_off
+        )
+      ),
   file.path(HERE, "data", "analyses", "final", "Main_patch_delineation_summary.csv"), row.names = FALSE)
 ```
 
 ## Subpatch delineation (survey units)
 
-A delineated patch can be far larger than a crew can survey in a sensible unit (the largest here
-is ~390 acres). Split every patch above a maximum size into compact subpatches, each at or below
-`max_area_ac` acres, so each becomes a concrete survey/treatment unit, then polygonize the result
-for mapping. Within each oversized patch we cluster its cells by location (k-means on cell
-coordinates) into `k = ceil(area / max_area)` groups, bumping `k` up until no piece exceeds the
-cap; patches already under the cap pass through unchanged. Compact partitions, not true
-watersheds: a concave patch can yield a subpatch in disjoint pieces (a contiguity caveat for the
-largest, most irregular patches). Cached with an input signature like the patch raster above.
+A delineated patch can be far larger than a crew can survey in a sensible unit (the largest here is ~390 acres).
+Split every patch above a maximum size into compact subpatches, each at or below `max_area_ac` acres, so each becomes a concrete survey/treatment unit, then polygonize the result for mapping.
+Within each oversized patch we cluster its cells by location (k-means on cell coordinates) into `k = ceil(area / max_area)` groups, bumping `k` up until no piece exceeds the cap; patches already under the cap pass through unchanged.
+Compact partitions, not true watersheds: a concave patch can yield a subpatch in disjoint pieces (a contiguity caveat for the largest, most irregular patches).
+Cached with an input signature like the patch raster above.
 
 ```{r subpatch-delineation}
 #| include: false
@@ -195,67 +401,18 @@ kmeans_units <- survey_units(
   out_gpkg = file.path(HERE, "data", "prioritisation", "vector", "subpatches.gpkg"))
 ```
 
+```{r cleanup-patches}
+#| include: false
+## drop the delineation inputs and the (large) result objects before the next sections
+rm(banded, kmeans_units, sens_spec, delta, min_area, band_brks, band_minac, trig_ac, maxcap_ac, max_area_ac,
+   rdir_pred, rdir_work, rdir_out, src_tif, occ_gpkg, aoa_di)
+invisible(gc())
+```
+
 ## Subpatch delineation: suitability banding (alternative)
 
-An alternative to the compact k-means cap above, carried on this branch as a reusable lever. The
-delta investigation (Appendix 7) showed the prediction surface has no defensible prominence
-threshold, so instead of inventing splits we **stratify each oversized patch by fixed suitability
-bands**, then snap sub-threshold pieces into their highest-band contiguous neighbour, and finally
-cap anything still too big geometrically. Two deliberate choices: (1) the bands run on the **Platt-corrected**
-surface, which rescales probabilities monotonically and so keeps the rank order and the shape of
-the surface: the taxon is a ridge/talus endemic, so the linear high-suitability structure is
-*real habitat* and must not be smoothed away; (2) merge thresholds **tighten as
-suitability rises**, so the small, high-value ridge units are kept while the broad low aprons are
-cleaned of slivers. Band membership doubles as a per-unit priority tier. Base R only (no extra
-dependencies); cached like the rasters above.
-
-## Conceptual decision curve (illustrative, backup)
-
-Backup of the tuned, self-contained example behind the main-text conceptual DCA figure. Not the
-case-study data. The model is deliberately *miscalibrated*: a share of true presences are poorly
-detected and score like absences, so (unlike a calibrated model) the curve does not dominate the
-references: it dips just below *treat all* at very low $p_t$, and its tail droops as $p_t$ rises
-and the model sheds sites. Kept here so the simulation parameters aren't lost; the annotated
-version lives in the manuscript.
-
-```{r conceptual-dca-backup}
-#| include: false
-set.seed(1)
-n <- 60000
-y <- rbinom(n, 1, 0.12)                              # true outcomes, ~12% prevalence
-
-# miscalibrated model: ~half of presences weakly detected and scored like absences
-miss <- runif(n) < 0.50
-prob <- ifelse(y == 1 & !miss, rbeta(n, 3, 3.5),     # detected presences: moderate score
-        ifelse(y == 1 &  miss, rbeta(n, 0.8, 10),    # missed presences: look like absences
-                               rbeta(n, 0.5, 11)))   # absences: low score
-ex <- data.frame(Presence = y, prob = prob)
-PI <- mean(ex$Presence)                              # prevalence (NOT mean(prob): miscalibrated)
-
-PT_MARK <- 0.20                                      # 1:5 ratio (treat 5 to find 1)
-PT_GRID <- seq(0.001, 0.60, by = 0.005)
-
-d <- dca(Presence ~ prob, data = ex, thresholds = PT_GRID, label = list(prob = "Model")) |>
-  as_tibble()
-lab <- c(Model = "Model", "Treat All" = "Treat all", "Treat None" = "Treat none")
-nb  <- d |> transmute(strategy = factor(lab[as.character(label)], levels = lab),
-                      threshold, net_benefit)
-cols <- c("Model" = "#1b7837", "Treat all" = "#d95f02", "Treat none" = "grey45")
-
-p_concept_backup <- ggplot(nb, aes(threshold, net_benefit, colour = strategy)) +
-  geom_hline(yintercept = 0, colour = "grey20", linewidth = 0.8) +
-  geom_vline(xintercept = PT_MARK, colour = "grey10", linetype = "dotted") +
-  geom_line(data = subset(nb, grepl("Treat", strategy)), aes(linetype = strategy), linewidth = 1) +
-  geom_line(data = subset(nb, strategy == "Model"), linewidth = 1.1) +
-  scale_colour_manual(values = cols, name = NULL) +
-  scale_linetype_manual(values = c("Treat all" = "solid", "Treat none" = "22"), guide = "none") +
-  scale_x_continuous(labels = scales::percent) +
-  coord_cartesian(ylim = c(-0.02, PI * 1.25), xlim = c(0, 0.50)) +
-  labs(x = expression("Threshold probability  " * p[t]), y = "Net benefit",
-       title = "Decision curve analysis (illustrative, miscalibrated model)") +
-  theme_minimal(base_size = 12) +
-  theme(panel.grid.minor = element_blank())
-
-ggsave(file.path(HERE, "figures", "conceptual_dca_backup.png"),
-       p_concept_backup, width = 8, height = 5, dpi = 150)
-```
+An alternative to the compact k-means cap above, carried on this branch as a reusable lever.
+The delta investigation (Appendix 7) showed the prediction surface has no defensible prominence threshold, so instead of inventing splits we **stratify each oversized patch by fixed suitability bands**, then snap sub-threshold pieces into their highest-band contiguous neighbour, and finally cap anything still too big geometrically.
+Two deliberate choices: (1) the bands run on the **Platt-corrected** surface, which rescales probabilities monotonically and so keeps the rank order and the shape of the surface: the taxon is a ridge/talus endemic, so the linear high-suitability structure is *real habitat* and must not be smoothed away; (2) merge thresholds **tighten as suitability rises**, so the small, high-value ridge units are kept while the broad low aprons are cleaned of slivers.
+Band membership doubles as a per-unit priority tier.
+Base R only (no extra dependencies); cached like the rasters above.

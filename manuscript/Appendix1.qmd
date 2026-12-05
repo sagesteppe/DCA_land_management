@@ -22,20 +22,11 @@ format:
 #| include: false
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
                       fig.align = "center", dpi = 150)
-suppressPackageStartupMessages({library(data.table); library(dplyr); library(ggplot2)})
+suppressPackageStartupMessages({library(dplyr); library(ggplot2)})
 HERE <- ".." # this .qmd lives in manuscript/; repo root is ..
 library(lsed)                                                                 # metric helpers, now the lsed package
 for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) source(f)  # local figure palette & theme
 ```
-
-**Situation.** The summary route (reconstruct a decision curve from a model's reported PR-AUC via a binormal ROC) requires only a reported PR-AUC but makes distributional assumptions. 
-The per-point route (reweight the evaluation set predictions to the target prevalence) is exact but requires the raw predictions. 
-Here we test whether the two routes disagree substantially. 
-
-**Experiment.** For 128 SDMs spanning presence:absence ratios from 1:1 to 1:50, we computed the summary and per-point decision curves at a target landscape prevalence and recorded their gap.
-The gap is `net benefit (summary) − net benefit (exact)`, averaged over a prevalence-relative threshold window. 
-We then (i) held the target prevalence at 2.5% and varied the P:A ratio, and (ii) swept the target prevalence from 1% to 50% to see whether the trend held across ratios.
-Each model's binormal was anchored to its own reported PR-AUC at its evaluation prevalence, and each gap is a median across replicate seeds.
 
 ```{r ratio-sweep}
 #| include: false
@@ -52,26 +43,28 @@ PI   <- 0.025
 PT   <- seq(0.005, 0.25, by = 0.005)              # decision-relevant threshold range for the gap
 GRID <- 3000                                      # binormal integration grid
 
-d <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv"))
-d <- d[calibration == "raw" & design == "spatial_mapping"]
-d <- select_replicates(d)  # N_REP seeds per P:A ratio (R/fn_replicates.R)
-d[, pa_ratio := as.numeric(sub(".*PA1:([0-9.]+)DO.*", "\\1", model))]
+d <- read.csv(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv")) |>
+  filter(calibration == "raw", design == "spatial_mapping") |>
+  select_replicates() |>  # N_REP seeds per P:A ratio (R/fn_replicates.R)
+  mutate(pa_ratio = as.numeric(sub(".*PA1:([0-9.]+)DO.*", "\\1", model)))
 
-res <- d[, {
-  if (uniqueN(Presence) < 2 || .N < 30) .SD[0] # need both classes and a usable n
-  else {
-    pih <- mean(Presence); pr <- ap_pointwise(Presence, prob, pih)
+res <- d |>
+  group_by(model) |>
+  group_modify(~ {
+    x <- .x
+    if (n_distinct(x$Presence) < 2 || nrow(x) < 30) return(tibble())  # need both classes and a usable n
+    pih <- mean(x$Presence); pr <- ap_pointwise(x$Presence, x$prob, pih)
     mu  <- tryCatch(uniroot(function(m) ap_binormal(m, pih, grid = GRID) - pr, c(1e-3, 8))$root,
                     error = function(e) NA_real_)
-    gap <- if (is.na(mu)) rep(NA_real_, length(PT)) else nb_binormal(mu, PI, PT) - nb_exact(Presence, prob, PI, PT)
-    cc  <- cox_calibration(Presence, prob)
-    data.table(design = design[1], resolution = resolution[1], pa_ratio = pa_ratio[1],
-               n = .N, prev_holdout = pih, pr_auc = pr, mu = mu,
-               cox_intercept = cc[["cox_intercept"]], cox_slope = cc[["cox_slope"]],
-               gap_mean = mean(gap), gap_absmean = mean(abs(gap)))   # gap = binormal - exact
-  }
-}, by = model]
-fwrite(res, file.path(HERE, "data", "analyses", "derived", "App1_binormal_vs_exact_sweep.csv"))
+    gap <- if (is.na(mu)) rep(NA_real_, length(PT)) else nb_binormal(mu, PI, PT) - nb_exact(x$Presence, x$prob, PI, PT)
+    cc  <- cox_calibration(x$Presence, x$prob)
+    tibble(design = x$design[1], resolution = x$resolution[1], pa_ratio = x$pa_ratio[1],
+           n = nrow(x), prev_holdout = pih, pr_auc = pr, mu = mu,
+           cox_intercept = cc[["cox_intercept"]], cox_slope = cc[["cox_slope"]],
+           gap_mean = mean(gap), gap_absmean = mean(abs(gap)))   # gap = binormal - exact
+  }) |>
+  ungroup()
+write.csv(res, file.path(HERE, "data", "analyses", "derived", "App1_binormal_vs_exact_sweep.csv"), row.names = FALSE)
 
 n_models <- nrow(res)
 spear_cox <- cor(res$cox_intercept, res$gap_mean, use = "complete.obs", method = "spearman")
@@ -93,6 +86,15 @@ p_cox   <- plot_gap("cox_intercept", "Hold-out cox calibration intercept (0 = ca
 ggsave(file.path(HERE, "figures", "sweep_gap_vs_ratio.png"), p_ratio, width = 7, height = 5, dpi = 150)
 ggsave(file.path(HERE, "figures", "sweep_gap_vs_cox.png"),   p_cox,   width = 7, height = 5, dpi = 150)
 ```
+
+**Situation.** The summary route (reconstruct a decision curve from a model's reported PR-AUC via a binormal ROC) requires only a reported PR-AUC but makes distributional assumptions. 
+The per-point route (reweight the evaluation set predictions to the target prevalence) is exact but requires the raw predictions. 
+Here we test whether the two routes disagree substantially. 
+
+**Experiment.** For `r n_models` SDMs spanning presence:absence ratios from 1:`r round(min(res$pa_ratio))` to 1:`r round(max(res$pa_ratio))`, we computed the summary and per-point decision curves at a target landscape prevalence and recorded their gap.
+The gap is `net benefit (summary) − net benefit (exact)`, averaged over a prevalence-relative threshold window. 
+We then (i) held the target prevalence at 2.5% and varied the P:A ratio, and (ii) swept the target prevalence from 1% to 50% to see whether the trend held across ratios.
+Each model's binormal was anchored to its own reported PR-AUC at its evaluation prevalence, and each gap is a median across replicate seeds.
 
 **Result.** The gap between the two methods is governed by the distance between a model's *evaluation* prevalence (set by its P:A ratio, natural prevalence $1/(1+\text{ratio})$) and the *target* prevalence.
 At a 2.5% target the summary route is optimistic for models evaluated at balanced ratios and converges on the per-point curve as the ratio approaches landscape prevalence; at a 50% target the pattern reverses, with balanced models favoured and rare-tuned models penalised.
@@ -117,36 +119,45 @@ mean_gap <- function(truth, prob, mu, pi_target) {
   mean(nb_binormal(mu, pi_target, pt) - nb_exact(truth, prob, pi_target, pt))
 }
 
-g <- fread(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv"))
-g <- g[calibration == "raw" & design == "spatial_mapping"]
-g <- select_replicates(g)
-g[, pa_ratio := round(as.numeric(sub(".*PA1:([0-9.]+)DO.*", "\\1", model)))]  # collapse ~1:1 cluster to 1
+g <- read.csv(file.path(HERE, "data", "analyses", "derived", "holdout_point_predictions.csv")) |>
+  filter(calibration == "raw", design == "spatial_mapping") |>
+  select_replicates() |>
+  mutate(pa_ratio = round(as.numeric(sub(".*PA1:([0-9.]+)DO.*", "\\1", model))))  # collapse ~1:1 cluster to 1
 
 ## fit mu once per model (anchored at its own evaluation prevalence + PR-AUC)
-mods <- g[, {
-  if (uniqueN(Presence) < 2 || .N < 30) .SD[0] else {
-    pih <- mean(Presence); pr <- ap_pointwise(Presence, prob, pih)
+mods <- g |>
+  group_by(model) |>
+  group_modify(~ {
+    x <- .x
+    if (n_distinct(x$Presence) < 2 || nrow(x) < 30) return(tibble())
+    pih <- mean(x$Presence); pr <- ap_pointwise(x$Presence, x$prob, pih)
     mu  <- tryCatch(uniroot(function(m) ap_binormal(m, pih, grid = GRID) - pr, c(1e-3, 8))$root, error = function(e) NA_real_)
-    .(pa_ratio = pa_ratio[1], eval_prev = pih, mu = mu)
-  }
-}, by = model]
-pt_list <- split(g[, .(Presence, prob)], g$model)
+    tibble(pa_ratio = x$pa_ratio[1], eval_prev = pih, mu = mu)
+  }) |>
+  ungroup()
+pt_list <- split(g[, c("Presence", "prob")], g$model)
 
 targets <- 10^seq(log10(0.01), log10(0.50), length.out = 13)
-long <- rbindlist(lapply(seq_len(nrow(mods)), function(i) {
-  mm <- mods[i]; if (is.na(mm$mu)) return(NULL)
+long <- lapply(seq_len(nrow(mods)), function(i) {
+  mm <- mods[i, ]; if (is.na(mm$mu)) return(NULL)
   pp <- pt_list[[mm$model]]
-  data.table(model = mm$model, pa_ratio = mm$pa_ratio, eval_prev = mm$eval_prev,
-             target_prev = targets,
-             gap = vapply(targets, function(tp) mean_gap(pp$Presence, pp$prob, mm$mu, tp), numeric(1)))
-}))
-long[, nat_prev := 1 / (1 + pa_ratio)]
-agg <- long[, .(gap = median(gap), n = .N), by = .(pa_ratio, nat_prev, target_prev)]
-fwrite(agg, file.path(HERE, "data", "analyses", "final", "App1_gap_vs_target_prevalence.csv"))
+  tibble(model = mm$model, pa_ratio = mm$pa_ratio, eval_prev = mm$eval_prev,
+         target_prev = targets,
+         gap = vapply(targets, function(tp) mean_gap(pp$Presence, pp$prob, mm$mu, tp), numeric(1)))
+}) |>
+  bind_rows() |>
+  mutate(nat_prev = 1 / (1 + pa_ratio))
+agg <- long |>
+  group_by(pa_ratio, nat_prev, target_prev) |>
+  summarise(gap = median(gap), n = n(), .groups = "drop")
+write.csv(agg, file.path(HERE, "data", "analyses", "final", "App1_gap_vs_target_prevalence.csv"), row.names = FALSE)
 
 ## Fig A: gap vs target prevalence, one line per ratio; dots mark each ratio's natural prevalence
-markA <- long[, .(target_prev = nat_prev[1], gap = median(gap[which.min(abs(target_prev - nat_prev))])),
-              by = pa_ratio]
+## (gap is computed before target_prev is reassigned: summarise() sees new columns immediately)
+markA <- long |>
+  group_by(pa_ratio) |>
+  summarise(gap = median(gap[which.min(abs(target_prev - nat_prev))]),
+            target_prev = nat_prev[1])
 p_target <- ggplot(agg, aes(target_prev, gap, colour = nat_prev, group = pa_ratio)) +
   geom_hline(yintercept = 0, colour = "grey60") +
   geom_line(linewidth = 0.6) +

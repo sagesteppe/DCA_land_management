@@ -9,7 +9,7 @@ abstract: |
   \noindent ## 300 words max
 keywords: ["land management", "conservation", "rare plants", "landscape ecology", "spatial data science"]
 orcid: |
-  Reed Benkendorf https://orcid.org/0000-0003-3110-6687  
+  Reed Benkendorf https://orcid.org/0000-0001-9178-3087  
   Jeremie Fant https://orcid.org/0000-0001-9276-1111  
   Sophie Taddeo https://orcid.org/0000-0002-7789-1417  
 output: 
@@ -506,8 +506,7 @@ The authors declare no conflicts of interest.
 
 ## Data Availability Statement
 
-All analysis code and occurrence data for this manuscript are available on [GitHub](REPO).
-The individual model objects used in this manuscript are available on [Zenodo](URL).
+All analysis code and occurrence data for this manuscript are available on [GitHub](https://github.com/sagesteppe/DCA_land_management), some additional larger data are available on [Zenodo](URL).
 
 ## Supporting Information
 

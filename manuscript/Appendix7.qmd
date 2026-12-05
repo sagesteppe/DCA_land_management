@@ -22,7 +22,7 @@ format:
 #| include: false
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
                       fig.align = "center", dpi = 150)
-suppressPackageStartupMessages({library(data.table); library(ggplot2); library(terra)})
+suppressPackageStartupMessages({library(dplyr); library(ggplot2); library(terra)})
 HERE <- ".." # this .qmd lives in manuscript/; repo root is ..
 if (requireNamespace("lsed", quietly = TRUE)) library(lsed)                   # metric helpers (optional here)
 for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) source(f)  # local palette & theme
@@ -109,34 +109,34 @@ if (force || !all(file.exists(f_prom, f_surv, f_land))) {
   rows <- vector("list", length(samp))
   for (i in seq_along(samp)) {
     p <- persist_patch(by_patch[[ samp[i] ]])
-    if (length(p)) rows[[i]] <- data.table(patch = samp[i], acres = acres[samp[i]], prominence = p)
+    if (length(p)) rows[[i]] <- tibble(patch = samp[i], acres = unname(acres[samp[i]]), prominence = p)
   }
-  prom_dt <- rbindlist(rows)
-  prom_dt[, patch := NULL]                        # keep it small; acres carried for stratified views
-  fwrite(prom_dt, f_prom)
+  prom_dt <- bind_rows(rows) |>
+    select(-patch)                                # keep it small; acres carried for stratified views
+  write.csv(prom_dt, f_prom, row.names = FALSE)
 
   ## peak-survival curve: mean peaks/patch = 1 (global) + (#prominences > delta)/n_patches
   npatch <- length(samp)
   grid   <- seq(0, 0.25, by = 0.0025)
-  surv   <- data.table(delta = grid,
-                       peaks_per_patch = sapply(grid, function(d) 1 + sum(prom_dt$prominence > d) / npatch),
-                       n_patches = npatch)
-  fwrite(surv, f_surv)
+  surv   <- tibble(delta = grid,
+                   peaks_per_patch = sapply(grid, function(d) 1 + sum(prom_dt$prominence > d) / npatch),
+                   n_patches = npatch)
+  write.csv(surv, f_surv, row.names = FALSE)
 
   ## landscape-level distribution (the relief delta competes against), computed once
   v  <- pr_v[!is.na(pr_v)]
   s  <- v[v >= sens_spec]
   qs <- c(0, .25, .5, .75, .9, .95, .99, .999, 1)
-  land <- data.table(
+  land <- tibble(
     scope = c(rep("full", length(qs)), rep("suitable", length(qs))),
-    q = rep(qs, 2), value = c(quantile(v, qs), quantile(s, qs)))
-  land <- rbind(land,
-    data.table(scope = "full", q = NA, value = mean(v == 0)),            # mass at exactly 0
-    data.table(scope = "suitable", q = NA, value = length(s)/length(v)))  # suitable fraction
-  fwrite(land, f_land)
+    q = rep(qs, 2), value = unname(c(quantile(v, qs), quantile(s, qs)))) |>
+    bind_rows(
+      tibble(scope = "full", q = NA_real_, value = mean(v == 0)),            # mass at exactly 0
+      tibble(scope = "suitable", q = NA_real_, value = length(s)/length(v))) # suitable fraction
+  write.csv(land, f_land, row.names = FALSE)
 }
 
-prom <- fread(f_prom); surv <- fread(f_surv); land <- fread(f_land)
+prom <- read.csv(f_prom); surv <- read.csv(f_surv); land <- read.csv(f_land)
 npatch <- surv$n_patches[1]
 ```
 
@@ -149,8 +149,10 @@ None names one.
 #| label: fig-delta-survival
 #| fig-cap: "Mean cores recovered per patch as delta rises. Dashed line: delta = 0.05; dotted line: stopping-rule value derived below."
 d_stop <- {
-  g <- surv[round(delta, 3) %in% c(0.05, 0.10, 0.15, 0.20, 0.25)][order(-delta)]
-  g[, added := c(NA, diff(peaks_per_patch))]       # cores gained by stepping delta DOWN into this row
+  g <- surv |>
+    filter(round(delta, 3) %in% c(0.05, 0.10, 0.15, 0.20, 0.25)) |>
+    arrange(desc(delta)) |>
+    mutate(added = c(NA, diff(peaks_per_patch)))   # cores gained by stepping delta DOWN into this row
   fb <- which(g$added > 1)[1]                      # first step that adds >1 core/patch
   if (is.na(fb)) min(g$delta) else g$delta[fb - 1] # the delta just before that step
 }
@@ -168,7 +170,7 @@ ggplot(surv, aes(delta, peaks_per_patch)) +
 ```{r}
 #| label: fig-delta-spectrum
 #| fig-cap: "Pooled core prominences (log10, > 1e-4). The comb is the prediction surface's 0.002 quantization (501 levels). Dashed line: default delta (0.05)."
-ggplot(prom[prominence > 1e-4], aes(log10(prominence))) +
+ggplot(filter(prom, prominence > 1e-4), aes(log10(prominence))) +
   geom_histogram(bins = 60, fill = "grey55") +
   geom_vline(xintercept = log10(0.05), linetype = "dashed", colour = "grey30") +
   labs(x = expression(log[10] * "(prominence)"), y = "cores",
@@ -180,8 +182,9 @@ Reading the curve numerically:
 
 ```{r tab-survival}
 knitr::kable(
-  surv[round(delta, 3) %in% c(0, 0.01, 0.02, 0.05, 0.10, 0.15, 0.20, 0.25),
-       .(delta, peaks_per_patch = round(peaks_per_patch, 2))],
+  surv |>
+    filter(round(delta, 3) %in% c(0, 0.01, 0.02, 0.05, 0.10, 0.15, 0.20, 0.25)) |>
+    transmute(delta, peaks_per_patch = round(peaks_per_patch, 2)),
   col.names = c("delta", "mean cores / patch"),
   caption = "Peaks recovered per patch at representative delta values.")
 ```
@@ -198,9 +201,9 @@ The absence of a scale is a property of the modelled suitability, not of the met
 
 ```{r land-values}
 #| include: false
-mass0   <- land[scope == "full" & is.na(q), value]
-suit_fr <- land[scope == "suitable" & is.na(q), value]
-med_s   <- land[scope == "suitable" & q == 0.5, value]
+mass0   <- land$value[land$scope == "full" & is.na(land$q)]
+suit_fr <- land$value[land$scope == "suitable" & is.na(land$q)]
+med_s   <- land$value[land$scope == "suitable" & !is.na(land$q) & land$q == 0.5]
 ```
 
 These surfaces are the Platt-corrected model output, with no AOA restriction.
@@ -217,9 +220,12 @@ Three anchors can set it, strongest first:
 3. **Operational, round, top-down (what to use now).** Search `delta` from the largest sensible value downward in round 0.05 steps `{0.25, 0.20, 0.15, 0.10, 0.05}`, stopping when a decrement first adds more than one core per patch:
 
 ```{r stopping-rule}
-g <- surv[round(delta, 3) %in% c(0.05, 0.10, 0.15, 0.20, 0.25)][order(-delta)]
-g[, `cores added by this step down` := round(c(NA, diff(peaks_per_patch)), 2)]
-knitr::kable(g[, .(delta, `mean cores / patch` = round(peaks_per_patch, 2), `cores added by this step down`)],
+g <- surv |>
+  filter(round(delta, 3) %in% c(0.05, 0.10, 0.15, 0.20, 0.25)) |>
+  arrange(desc(delta)) |>
+  transmute(delta, `mean cores / patch` = round(peaks_per_patch, 2),
+            `cores added by this step down` = round(c(NA, diff(peaks_per_patch)), 2))
+knitr::kable(g,
              caption = sprintf("Top-down 0.05 search. Stop at the last delta before a step adds >1 core/patch: delta = %.2f.", d_stop))
 ```
 

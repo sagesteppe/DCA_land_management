@@ -22,27 +22,16 @@ format:
 #| include: false
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE,
                       fig.align = "center", dpi = 150)
-suppressPackageStartupMessages({library(terra); library(CAST); library(caret); library(data.table); library(ggplot2)})
+suppressPackageStartupMessages({library(terra); library(CAST); library(caret); library(dplyr); library(tidyr); library(ggplot2)})
 HERE <- ".." # this .qmd lives in manuscript/; repo root is ..
 library(lsed)                                                                 # metric helpers, now the lsed package
 for (f in list.files(file.path(HERE, "R"), "^fn_.*\\.R$", full.names = TRUE)) source(f)  # local figure palette & theme
 ```
 
-**Situation.** The area of applicability (AOA) is the part of the landscape where a model interpolates rather than extrapolates. 
-It is defined by measuring how dissimilar each location is, in predictor space, from the training data (Meyer & Pebesma 2021). 
-Because that dissimilarity is measured across *all* of a model's covariates, the AOA is a property of predictor-space geometry, not of the response. 
-Adding covariates, even uninformative ones, stretches the space the training sample must span, and a fixed, spatially clustered survey then fills proportionally less of it. 
-
-**Experiment.** Following the virtual-species convention (Grimmett et al. 2021), each replicate is one simulated landscape: twelve spatially autocorrelated predictors and a rare species whose true niche depends on only the first three. 
-Within each replicate we drew a single clustered survey, then fit a GLM using the first $K$ covariates for $K = 2, 3, 4, 6, 8, 10, 12$.
-For each model we computed the AOA with `CAST::aoa()` and recorded the fraction of the landscape inside it. 
-We scored every model two ways: with equal variable weights, and with the dissimilarity weighted by the fitted model's variable importance. 
-Within a replicate everything but the number of covariates was held fixed, so any change in the AOA is attributable to dimensionality alone. 
-We repeated the whole simulation over ten random landscapes (seeds 1–10) to see how general the effect was.
-
 ```{r simulate-aoa}
 #| include: false
-Kseq <- c(2, 3, 4, 6, 8, 10, 12)
+Kseq  <- c(2, 3, 4, 6, 8, 10, 12)
+N_SIM <- 10L   # replicate landscapes (seeds 1..N_SIM)
 
 ## One replicate: build a landscape + virtual species + clustered survey, return the AOA fraction per K
 ## and (for the rings map) each model's DI/threshold field.
@@ -62,45 +51,49 @@ sim_one <- function(seed) {
   n_tr <- 300; rad <- 0.16                            # one accessible survey core
   sx <- pmin(pmax(0.5 + rnorm(n_tr, 0, rad), 0), 1); sy <- pmin(pmax(0.5 + rnorm(n_tr, 0, rad), 0), 1)
   cells <- cellFromXY(env, cbind(sx, sy))
-  tr <- data.table(L[cells, ]); setnames(tr, names(env))
-  tr[, pa := factor(ifelse(pres[cells] == 1, "pres", "abs"), levels = c("abs", "pres"))]  # caret needs a factor outcome
+  tr <- as.data.frame(L[cells, ]); names(tr) <- names(env)
+  tr$pa <- factor(ifelse(pres[cells] == 1, "pres", "abs"), levels = c("abs", "pres"))  # caret needs a factor outcome
   ## Each model scored two ways: DI with EQUAL variable weights, and the CAST-recommended default
   ## where the DI is weighted by the fitted model's variable importance (caret::varImp -> |z| for a GLM),
   ## which down-weights weak predictors. The second is driven by the caret `train` object itself.
   fr <- list(); rings <- vector("list", length(Kseq))
   for (i in seq_along(Kseq)) {
-    vars  <- names(env)[1:Kseq[i]]; trv <- as.data.frame(tr[, ..vars])
+    vars  <- names(env)[1:Kseq[i]]; trv <- tr[, vars, drop = FALSE]
     m     <- train(x = trv, y = tr$pa, method = "glm", family = "binomial",
                    trControl = trainControl(method = "none"))                 # the SDM (caret GLM)
     a_eq  <- aoa(newdata = env[[vars]], train = trv, verbose = FALSE)         # equal variable weights
     a_imp <- aoa(newdata = env[[vars]], model = m,   verbose = FALSE)         # weighted by the model's varImp
-    fr[[i]] <- data.table(seed = seed, K = Kseq[i],
-                          weighting = c("equal", "importance"),
-                          aoa_frac  = c(mean(values(a_eq$AOA)  == 1, na.rm = TRUE),
-                                        mean(values(a_imp$AOA) == 1, na.rm = TRUE)))
-    rings[[i]] <- data.table(xy, K = Kseq[i], ratio = values(a_imp$DI)[,1] / a_imp$parameters$threshold)  # importance-weighted
+    fr[[i]] <- tibble(seed = seed, K = Kseq[i],
+                      weighting = c("equal", "importance"),
+                      aoa_frac  = c(mean(values(a_eq$AOA)  == 1, na.rm = TRUE),
+                                    mean(values(a_imp$AOA) == 1, na.rm = TRUE)))
+    rings[[i]] <- data.frame(xy, K = Kseq[i], ratio = values(a_imp$DI)[,1] / a_imp$parameters$threshold)  # importance-weighted
   }
-  list(frac = rbindlist(fr), rings = rbindlist(rings), sx = sx, sy = sy)
+  list(frac = bind_rows(fr), rings = bind_rows(rings), sx = sx, sy = sy)
 }
 
-res  <- lapply(1:10, sim_one)                         # 10 replicate landscapes
-allf <- rbindlist(lapply(res, `[[`, "frac"))
-allf[, weighting := factor(weighting, levels = c("equal", "importance"),
-                           labels = c("equal weighting", "importance weighting"))]
-fwrite(allf, file.path(HERE, "data", "analyses", "derived", "App5_aoa_covariate_fraction.csv"))
+res  <- lapply(seq_len(N_SIM), sim_one)                # replicate landscapes
+allf <- bind_rows(lapply(res, `[[`, "frac")) |>
+  mutate(weighting = factor(weighting, levels = c("equal", "importance"),
+                            labels = c("equal weighting", "importance weighting")))
+write.csv(allf, file.path(HERE, "data", "analyses", "derived", "App5_aoa_covariate_fraction.csv"), row.names = FALSE)
 r1   <- res[[1]]                                      # representative landscape for the rings map
 
 ## summary + prose numbers (per weighting)
-summ <- allf[, .(mean = mean(aoa_frac), lo = min(aoa_frac), hi = max(aoa_frac)), by = .(K, weighting)]
-mget_mean <- function(wl, k) 100 * summ[weighting == wl & K == k, mean]
+summ <- allf |>
+  group_by(K, weighting) |>
+  summarise(mean = mean(aoa_frac), lo = min(aoa_frac), hi = max(aoa_frac), .groups = "drop")
+mget_mean <- function(wl, k) 100 * summ$mean[summ$weighting == wl & summ$K == k]
 eq_lo <- mget_mean("equal weighting", min(Kseq));      eq_hi <- mget_mean("equal weighting", max(Kseq))
 im_lo <- mget_mean("importance weighting", min(Kseq)); im_hi <- mget_mean("importance weighting", max(Kseq))
-wide_im <- dcast(allf[weighting == "importance weighting"], seed ~ K, value.var = "aoa_frac")
+wide_im <- allf |>
+  filter(weighting == "importance weighting") |>
+  pivot_wider(id_cols = seed, names_from = K, values_from = aoa_frac)
 n_decline <- sum(wide_im[[as.character(max(Kseq))]] < wide_im[[as.character(min(Kseq))]])  # importance: smaller at 12 than 2
 
 ## Figure: AOA boundary as a contracting contour ring, one per covariate count, on one landscape
 p_rings <- ggplot(r1$rings, aes(x, y)) +
-  geom_point(data = data.table(x = r1$sx, y = r1$sy), size = 0.3, colour = "grey55", alpha = 0.6) +
+  geom_point(data = data.frame(x = r1$sx, y = r1$sy), size = 0.3, colour = "grey55", alpha = 0.6) +
   geom_contour(aes(z = ratio, colour = K, group = K), breaks = 1, linewidth = 0.7) +
   scale_colour_gradient(name = "covariates", low = cda_cols[["ratio_low"]], high = cda_cols[["aoa"]], breaks = Kseq) +
   coord_equal(expand = FALSE) +
@@ -120,13 +113,25 @@ p_bars <- ggplot(summ, aes(factor(K), mean, fill = weighting)) +
   scale_y_continuous(labels = scales::percent, limits = c(0, 1), expand = expansion(c(0, 0.08))) +
   labs(x = "Number of covariates in the model", y = "Landscape within AOA",
        title = "Fewer covariates, larger area of applicability",
-       subtitle = "Bars = mean over 10 replicate landscapes; whiskers = range. Importance weighting does not undo the contraction.") +
+       subtitle = sprintf("Bars = mean over %d replicate landscapes; whiskers = range. Importance weighting does not undo the contraction.", N_SIM)) +
   theme_cda()
 ggsave(file.path(HERE, "figures", "aoa_covariate_bars.png"), p_bars, width = 7.5, height = 4.4, dpi = 150)
 ```
 
-**Result.** Averaged over the ten replicates, the equal-weight AOA falls from `r sprintf("%.0f%%", eq_lo)` of the landscape at two covariates to `r sprintf("%.0f%%", eq_hi)` at twelve.
-Importance weighting barely changes this: the AOA still falls from `r sprintf("%.0f%%", im_lo)` to `r sprintf("%.0f%%", im_hi)`, and in all `r n_decline` of 10 replicates it was smaller at twelve covariates than at two (second figure).
+**Situation.** The area of applicability (AOA) is the part of the landscape where a model interpolates rather than extrapolates. 
+It is defined by measuring how dissimilar each location is, in predictor space, from the training data (Meyer & Pebesma 2021). 
+Because that dissimilarity is measured across *all* of a model's covariates, the AOA is a property of predictor-space geometry, not of the response. 
+Adding covariates, even uninformative ones, stretches the space the training sample must span, and a fixed, spatially clustered survey then fills proportionally less of it. 
+
+**Experiment.** Following the virtual-species convention (Grimmett et al. 2021), each replicate is one simulated landscape: twelve spatially autocorrelated predictors and a rare species whose true niche depends on only the first three. 
+Within each replicate we drew a single clustered survey, then fit a GLM using the first $K$ covariates for $K = 2, 3, 4, 6, 8, 10, 12$.
+For each model we computed the AOA with `CAST::aoa()` and recorded the fraction of the landscape inside it. 
+We scored every model two ways: with equal variable weights, and with the dissimilarity weighted by the fitted model's variable importance. 
+Within a replicate everything but the number of covariates was held fixed, so any change in the AOA is attributable to dimensionality alone. 
+We repeated the whole simulation over `r N_SIM` random landscapes (seeds 1–`r N_SIM`) to see how general the effect was.
+
+**Result.** Averaged over the `r N_SIM` replicates, the equal-weight AOA falls from `r sprintf("%.0f%%", eq_lo)` of the landscape at two covariates to `r sprintf("%.0f%%", eq_hi)` at twelve.
+Importance weighting barely changes this: the AOA still falls from `r sprintf("%.0f%%", im_lo)` to `r sprintf("%.0f%%", im_hi)`, and in `r n_decline` of `r N_SIM` replicates it was smaller at twelve covariates than at two (second figure).
 Only three covariates define the species, but the nine noise predictors carry enough spurious GLM importance that down-weighting them does not spare the AOA.
 Weighting softens the contraction by only a few points.
 Geometrically (first figure) every model's AOA is anchored on the surveyed core, and the boundary contracts toward it as covariates are added.
@@ -141,7 +146,7 @@ p_rings
 
 ```{r}
 #| label: fig-aoa-bars
-#| fig-cap: "Landscape fraction within the AOA by number of covariates, under equal and importance weighting. Bars are means of ten replicate landscapes; whiskers are ranges."
+#| fig-cap: !expr 'sprintf("Landscape fraction within the AOA by number of covariates, under equal and importance weighting. Bars are means of %d replicate landscapes; whiskers are ranges.", N_SIM)'
 p_bars
 ```
 
