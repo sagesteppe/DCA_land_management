@@ -466,6 +466,9 @@ The formulations of each term are detailed in Appendix 8.
 While we consider expert opinion the most suitable source for determining how to distribute resources (e.g. field crews) to locations, this evidence-backed heuristic allows efficient, formal documentation and weighing of many considerations.
 This minimises the time a manager requires to evaluate and document how they partition their resources.
 
+~~ HERE ADD A FIGURE OF RANKED PATCHES, AND SOME ROUTES BETWEEN THEM 
+
+
 # Using DCA in Management Decisions
 
 To facilitate the uptake of our suggestions, we have prepared the package lsed (pronounced l-sed), built in R on the terra [@hijmans2026terra] and sf [@pebesma2018simple] packages, and ported to [Python](https://github.com/sagesteppe/lsed-py), with R vignettes [here](https://sagesteppe.github.io/lsed/). 

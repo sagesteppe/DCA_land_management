@@ -119,35 +119,35 @@ Figure&nbsp;2: Pooled core prominences (log10, &gt; 1e-4). The comb is the predi
 <tbody>
 <tr class="odd">
 <td style="text-align: right;">0.00</td>
-<td style="text-align: right;">31.17</td>
+<td style="text-align: right;">9.13</td>
 </tr>
 <tr class="even">
 <td style="text-align: right;">0.01</td>
-<td style="text-align: right;">18.65</td>
+<td style="text-align: right;">6.09</td>
 </tr>
 <tr class="odd">
 <td style="text-align: right;">0.02</td>
-<td style="text-align: right;">12.37</td>
+<td style="text-align: right;">4.34</td>
 </tr>
 <tr class="even">
 <td style="text-align: right;">0.05</td>
-<td style="text-align: right;">4.71</td>
+<td style="text-align: right;">2.07</td>
 </tr>
 <tr class="odd">
 <td style="text-align: right;">0.10</td>
-<td style="text-align: right;">2.20</td>
+<td style="text-align: right;">1.22</td>
 </tr>
 <tr class="even">
 <td style="text-align: right;">0.15</td>
-<td style="text-align: right;">1.47</td>
+<td style="text-align: right;">1.06</td>
 </tr>
 <tr class="odd">
 <td style="text-align: right;">0.20</td>
-<td style="text-align: right;">1.17</td>
+<td style="text-align: right;">1.03</td>
 </tr>
 <tr class="even">
 <td style="text-align: right;">0.25</td>
-<td style="text-align: right;">1.05</td>
+<td style="text-align: right;">1.00</td>
 </tr>
 </tbody>
 </table>
@@ -158,7 +158,7 @@ Figure&nbsp;2: Pooled core prominences (log10, &gt; 1e-4). The comb is the predi
 </section>
 <section id="why-the-raw-surface-shows-one-tail-not-two-modes" class="level2">
 <h2 class="anchored" data-anchor-id="why-the-raw-surface-shows-one-tail-not-two-modes">Why the raw surface shows one tail, not two modes</h2>
-<p>These surfaces are raw model output, with no Platt correction and no AOA restriction. Across the landscape, 83.4% of cells are exactly 0 and suitable habitat (≥0.45) is only 0.23% of the landscape, decaying smoothly from the 0.45 floor (median 0.54) out to 1.0. There is one absence mode at zero and no second presence mode, so the relief <code>delta</code> competes against is a smooth, skewed tail.</p>
+<p>These surfaces are the Platt-corrected model output, with no AOA restriction. Across the landscape, 0.0% of cells are exactly 0 and suitable habitat (≥0.11) is only 99.87% of the landscape, decaying smoothly from the 0.11 floor (median 0.52) out to 1.0. There is one absence mode at zero and no second presence mode, so the relief <code>delta</code> competes against is a smooth, skewed tail.</p>
 <p><strong>Conclusion.</strong> <code>delta</code> has no analytical optimum: the prominence spectrum of a raw SDM surface is a continuous gradient, as expected.</p>
 <p>Use the <code>delta</code> that gives a useful result for the decision at hand, and document the choice. Three anchors can set it, strongest first:</p>
 <ol type="1">
@@ -169,7 +169,7 @@ Figure&nbsp;2: Pooled core prominences (log10, &gt; 1e-4). The comb is the predi
 <div class="cell" data-layout-align="center">
 <div class="cell-output-display">
 <table class="caption-top table table-sm table-striped small">
-<caption>Top-down 0.05 search. Stop at the last delta before a step adds &gt;1 core/patch: delta = 0.10.</caption>
+<caption>Top-down 0.05 search. Stop at the last delta before a step adds &gt;1 core/patch: delta = 0.05.</caption>
 <thead>
 <tr class="header">
 <th style="text-align: right;">delta</th>
@@ -180,34 +180,34 @@ Figure&nbsp;2: Pooled core prominences (log10, &gt; 1e-4). The comb is the predi
 <tbody>
 <tr class="odd">
 <td style="text-align: right;">0.25</td>
-<td style="text-align: right;">1.05</td>
+<td style="text-align: right;">1.00</td>
 <td style="text-align: right;">NA</td>
 </tr>
 <tr class="even">
 <td style="text-align: right;">0.20</td>
-<td style="text-align: right;">1.17</td>
-<td style="text-align: right;">0.12</td>
+<td style="text-align: right;">1.03</td>
+<td style="text-align: right;">0.02</td>
 </tr>
 <tr class="odd">
 <td style="text-align: right;">0.15</td>
-<td style="text-align: right;">1.47</td>
-<td style="text-align: right;">0.30</td>
+<td style="text-align: right;">1.06</td>
+<td style="text-align: right;">0.04</td>
 </tr>
 <tr class="even">
 <td style="text-align: right;">0.10</td>
-<td style="text-align: right;">2.20</td>
-<td style="text-align: right;">0.72</td>
+<td style="text-align: right;">1.22</td>
+<td style="text-align: right;">0.16</td>
 </tr>
 <tr class="odd">
 <td style="text-align: right;">0.05</td>
-<td style="text-align: right;">4.71</td>
-<td style="text-align: right;">2.52</td>
+<td style="text-align: right;">2.07</td>
+<td style="text-align: right;">0.85</td>
 </tr>
 </tbody>
 </table>
 </div>
 </div>
-<p>With the current threshold (<code>sens_spec = 0.45</code>), that rule lands on <code>delta</code> = 0.1, so only the most prominent cores split and everything shallower is left whole. The 10-acre subpatch cap already bounds unit <em>size</em>, so <code>delta</code> can run coarse and leave the rest to the area cap.</p>
+<p>With the current threshold (<code>sens_spec</code> = 0.11), that rule lands on <code>delta</code> = 0.05, so only the most prominent cores split and everything shallower is left whole. The 10-acre subpatch cap already bounds unit <em>size</em>, so <code>delta</code> can run coarse and leave the rest to the area cap.</p>
 </section>
 
 </main>

@@ -135,8 +135,16 @@ if (force || !all(file.exists(f_prom, f_surv, f_land))) {
   ca <- prod(terra::res(patch_id))
 
   pid_v <- terra::values(patch_id)[, 1]
-  pr_v  <- terra::values(pr)[, 1]
   keep  <- !is.na(pid_v)
+
+  ## the patch raster (~9 m) is finer than the prediction surface (~27 m):
+  ## sample the probability at each patch cell's centre so both share one cell index
+  pr_v <- rep(NA_real_, length(pid_v))
+  pr_v[keep] <- terra::extract(
+    pr,
+    terra::xyFromCell(patch_id, which(keep))
+  )[, 1]
+
   by_patch <- split(which(keep), pid_v[keep])
   acres    <- vapply(by_patch, function(x) length(x) * ca / 4046.856, numeric(1))
 

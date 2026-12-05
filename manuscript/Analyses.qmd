@@ -325,8 +325,8 @@ whitebox::wbt_verbose(FALSE)
 # dismo equal_sens_spec is 0.0565 on the RAW scale (0.120 after Platt); matching sensitivity to specificity measured
 # against the surface at landscape prevalence 0.005% gives 0.1125.
 sens_spec  <- 0.1125
-delta      <- 0.025 # watershed prominence (neck depth to split cores, prob units)
-min_area   <- 300 # drop patches <= this area (m^2): un-surveyable slivers
+delta      <- 0.03 # watershed prominence (neck depth to split cores, prob units)
+min_area   <- 500 # drop patches <= this area (m^2): un-surveyable slivers
 band_brks  <- c(sens_spec, 0.30, 0.40, 0.55, 1.0001)  # suitability band edges on the Platt-corrected surface
 band_minac <- c(2, 1, 0.5, 0) # per-band snap floors (ac): tighter as suitability rises
 trig_ac    <- 20 # only patches > this (ac) are banded
@@ -337,7 +337,7 @@ rdir_work <- file.path(HERE, "data", "raster", "patch_intermediates")  # DEM/fil
 rdir_out  <- file.path(HERE, "data", "raster", "patches") # cached patch/unit rasters + signatures
 src_tif  <- file.path(rdir_pred, "1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif")
 occ_gpkg <- file.path(HERE, "data", "example_model", "occurrences", "3m-presence-iter2.gpkg")
-aoa_di   <- file.path(rdir_pred, "1arc-Iteration1-PA1:25DO:0-Seed5401-DI.tif")  # DI surface; AOA tag computed only when present
+aoa_mask <- file.path(rdir_pred, "1arc-Iteration1-PA1:25DO:0-Seed5401-AOA.tif")  # binary AOA (1 = in, 0 = out); AOA tag computed only when present
 
 banded <- survey_units(
   pr = src_tif, 
@@ -350,9 +350,10 @@ banded <- survey_units(
   band_minac = band_minac,
   trig_ac = trig_ac, 
   maxcap_ac = maxcap_ac,
-  aoa_di = if (file.exists(aoa_di)) aoa_di else NULL,
+  aoa_mask = if (file.exists(aoa_mask)) aoa_mask else NULL,
   work_dir = rdir_work, cache_dir = rdir_out,
-  out_gpkg = file.path(HERE, "data", "prioritisation", "vector", "subpatches_banded.gpkg"))
+  out_gpkg = file.path(HERE, "data", "prioritisation", "vector", "subpatches_banded.gpkg")
+  )
 
 # ---- patch-level cuts (ground truth for the patch-scale DCA) ----
 # A presence below sens_spec lands off every patch; survey_units() counts those
@@ -378,8 +379,8 @@ write.csv(
 ## Subpatch delineation (survey units)
 
 A delineated patch can be far larger than a crew can survey in a sensible unit (the largest here is ~390 acres).
-Split every patch above a maximum size into compact subpatches, each at or below `max_area_ac` acres, so each becomes a concrete survey/treatment unit, then polygonize the result for mapping.
-Within each oversized patch we cluster its cells by location (k-means on cell coordinates) into `k = ceil(area / max_area)` groups, bumping `k` up until no piece exceeds the cap; patches already under the cap pass through unchanged.
+Split every patch above a maximum size into compact subpatches of roughly `max_area_ac` acres, so each becomes a concrete survey/treatment unit, then polygonize the result for mapping.
+Within each oversized patch we cluster its cells by location (k-means on cell coordinates, fitted on a subsample and assigned to the nearest centre) into `k = ceil(area / max_area)` groups, so pieces are roughly, not strictly, capped at that size; patches already under the cap pass through unchanged.
 Compact partitions, not true watersheds: a concave patch can yield a subpatch in disjoint pieces (a contiguity caveat for the largest, most irregular patches).
 Cached with an input signature like the patch raster above.
 
@@ -390,12 +391,12 @@ max_area_ac <- 10   # maximum subpatch size (acres) for the k-means lever
 # Same wrapper, geometric (k-means) subdivision instead of banding. The patch
 # raster is already cached from the banding call above, so only the k-means split,
 # its attributes, and its polygons are computed here. The AOA tag flows through
-# when a DI surface is present (see R/fn_patches.R :: survey_units / aoa_fraction).
+# when the binary AOA mask is present (see R/fn_patches.R :: survey_units / aoa_fraction).
 kmeans_units <- survey_units(
   pr = src_tif, occ_pts = occ_gpkg, method = "kmeans",
   sens_spec = sens_spec, delta = delta, min_area = min_area,
   max_area_ac = max_area_ac,
-  aoa_di = if (file.exists(aoa_di)) aoa_di else NULL,
+  aoa_mask = if (file.exists(aoa_mask)) aoa_mask else NULL,
   work_dir = rdir_work, cache_dir = rdir_out,
   out_gpkg = file.path(HERE, "data", "prioritisation", "vector", "subpatches.gpkg"))
 ```
@@ -404,7 +405,7 @@ kmeans_units <- survey_units(
 #| include: false
 ## drop the delineation inputs and the (large) result objects before the next sections
 rm(banded, kmeans_units, sens_spec, delta, min_area, band_brks, band_minac, trig_ac, maxcap_ac, max_area_ac,
-   rdir_pred, rdir_work, rdir_out, src_tif, occ_gpkg, aoa_di)
+   rdir_pred, rdir_work, rdir_out, src_tif, occ_gpkg, aoa_mask)
 invisible(gc())
 ```
 
