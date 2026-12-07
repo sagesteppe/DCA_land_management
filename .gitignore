@@ -12,5 +12,8 @@ data/example_model/occurrences/gbif_tracheophyta_1990.gpkg
 data/prioritisation/vector/osm_net_cache/
 data/prioritisation/vector/osm_network.gpkg
 data/prioritisation/vector/patch_rankindex.gpkg
+data/prioritisation/vector/unit_rankindex.gpkg
+data/prioritisation/vector/osm_network_aoa.gpkg
+data/prioritisation/vector/osm_net_aoa_cache/
 
 *.sig

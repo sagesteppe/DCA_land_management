@@ -6,7 +6,7 @@
 
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
 
-<meta name="dcterms.date" content="2026-12-05">
+<meta name="dcterms.date" content="2026-12-07">
 
 <title>Analyses: figures and tables for the main text</title>
 <style>
@@ -71,7 +71,7 @@ ul.task-list li input[type="checkbox"] {
     <div>
     <div class="quarto-title-meta-heading">Published</div>
     <div class="quarto-title-meta-contents">
-      <p class="date">December 5, 2026</p>
+      <p class="date">December 7, 2026</p>
     </div>
   </div>
   
@@ -135,6 +135,27 @@ Figure&nbsp;2: Naive (full evaluation set) vs AOA-corrected (inside AOA) decisio
 <section id="subpatch-delineation-suitability-banding-alternative" class="level2">
 <h2 class="anchored" data-anchor-id="subpatch-delineation-suitability-banding-alternative">Subpatch delineation: suitability banding (alternative)</h2>
 <p>An alternative to the compact k-means cap above, carried on this branch as a reusable lever. The delta investigation (Appendix 7) showed the prediction surface has no defensible prominence threshold, so instead of inventing splits we <strong>stratify each oversized patch by fixed suitability bands</strong>, then snap sub-threshold pieces into their highest-band contiguous neighbour, and finally cap anything still too big geometrically. Two deliberate choices: (1) the bands run on the <strong>Platt-corrected</strong> surface, which rescales probabilities monotonically and so keeps the rank order and the shape of the surface: the taxon is a ridge/talus endemic, so the linear high-suitability structure is <em>real habitat</em> and must not be smoothed away; (2) merge thresholds <strong>tighten as suitability rises</strong>, so the small, high-value ridge units are kept while the broad low aprons are cleaned of slivers. Band membership doubles as a per-unit priority tier. Base R only (no extra dependencies); cached like the rasters above.</p>
+<section id="scoring-the-survey-units-rankindex" class="level3">
+<h3 class="anchored" data-anchor-id="scoring-the-survey-units-rankindex">Scoring the survey units (RankIndex)</h3>
+<p>Each in-AOA unit is scored with the RankIndex (Dg + Dr + S + A + C + P; <code>lsed::rank_calculate</code>) and ranked. This chunk is the whole recipe and runs only if <code>unit_rankindex.gpkg</code> is absent; delete that file to re-score. Inputs: the banded units above, the Pr surface, the iteration-2 presences, GBIF target-group records (cached; a fresh pull needs a free GBIF account, <code>GBIF_USER</code>, <code>GBIF_PWD</code>, <code>GBIF_EMAIL</code>), the OSM road and trail network (pulled from Overpass if absent, no account, resumable), and a ~90 m DEM built from the USGS 3DEP 1 arc-second tiles in <code>data/raster/dem_1arc/</code>. Only units inside the AOA are ranked, since outside it the suitability surface is extrapolating.</p>
+</section>
+<section id="suitability-ranking-plot" class="level3">
+<h3 class="anchored" data-anchor-id="suitability-ranking-plot">Suitability Ranking plot</h3>
+<div class="cell" data-layout-align="center">
+<div class="cell-output-display">
+<div id="fig-rank-map" class="quarto-float quarto-figure quarto-figure-center anchored" data-fig-align="center">
+<figure class="quarto-float quarto-float-fig figure">
+<div aria-describedby="fig-rank-map-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+<img src="Analyses_files/figure-html/fig-rank-map-1.png" class="img-fluid quarto-figure quarto-figure-center figure-img" width="1050">
+</div>
+<figcaption class="quarto-float-caption-bottom quarto-float-caption quarto-float-fig" id="fig-rank-map-caption-0ceaefa1-69ba-4598-a22c-09a6ac19f8ca">
+Figure&nbsp;3: Final prioritisation of survey units, coloured by priority rank on a log scale (rank 1 = highest) over an OpenStreetMap basemap. (A) Full domain with the focal regions boxed; (B) Gothic; (C) Cochetopa; (D) Antero.
+</figcaption>
+</figure>
+</div>
+</div>
+</div>
+</section>
 </section>
 
 </main>
