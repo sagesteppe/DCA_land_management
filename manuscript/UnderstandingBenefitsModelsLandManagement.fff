@@ -1,0 +1,33 @@
+\begin{figure}
+\centering
+\pandocbounded{\includegraphics[keepaspectratio,alt={\label{fig:conceptual-dca}The anatomy of a decision curve. Net benefit (y) is plotted against the threshold probability p\_t (x) for three strategies: treat none, treat all, and a model that ranks sites by predicted suitability. The dotted line marks the 1:10 threshold (p\_t = 0.10), and the shaded region is the model's net benefit over the better of the two references. Illustrative data.}]{UnderstandingBenefitsModelsLandManagement_files/UnderstandingBenefitsModelsLandManagement_files/figure-latex/conceptual-dca-1.pdf}}
+\caption{\label{fig:conceptual-dca}The anatomy of a decision curve. Net benefit (y) is plotted against the threshold probability \(p_t\) (x) for three strategies: \emph{treat none}, \emph{treat all}, and a \emph{model} that ranks sites by predicted suitability. The dotted line marks the 1:10 threshold (\(p_t\) = 0.10), and the shaded region is the model's net benefit over the better of the two references. Illustrative data.}
+\end{figure}
+\efloatseparator
+ 
+\begin{figure}
+\centering
+\pandocbounded{\includegraphics[keepaspectratio,alt={Net benefit of one SDM at 5\% prevalence, from the binormal assumption on the reported PR-AUC (summary) and from evaluation set predictions (per-point). The model was trained at a P:A ratio near landscape prevalence. Dotted line: p\_t = 0.20.}]{UnderstandingBenefitsModelsLandManagement_files/203433c4f3c0a608e161de81cafb12d83a0790bc.png}}
+\caption{Net benefit of one SDM at 5\% prevalence, from the binormal assumption on the reported PR-AUC (summary) and from evaluation set predictions (per-point). The model was trained at a P:A ratio near landscape prevalence. Dotted line: \(p_t\) = 0.20.}\label{fig-naive-dca}
+\end{figure}
+\efloatseparator
+ 
+\begin{figure}
+\centering
+\pandocbounded{\includegraphics[keepaspectratio,alt={Decision curves for one model at 5\% prevalence, calculated on the whole evaluation set (naive, orange) and restricted to the area of applicability (AOA-corrected, blue), with treat-all and treat-none references.}]{UnderstandingBenefitsModelsLandManagement_files/aeb41408c712cce2b81ef4fdb062f009f54d5256.png}}
+\caption{Decision curves for one model at 5\% prevalence, calculated on the whole evaluation set (naive, orange) and restricted to the area of applicability (AOA-corrected, blue), with treat-all and treat-none references.}\label{fig-aoa}
+\end{figure}
+\efloatseparator
+ 
+\begin{figure}
+\centering
+\pandocbounded{\includegraphics[keepaspectratio,alt={Decision curves within the AOA at 5\% prevalence, from raw SDM output (gold) and recalibrated probabilities (green), with treat-all and treat-none references. Cox calibration slope: whole evaluation set 0.84; AOA 0.68. Points outside the AOA are omitted (too few presences).}]{UnderstandingBenefitsModelsLandManagement_files/285e79cf1bc76589a22898c9028a73d70ba1fbdc.png}}
+\caption{Decision curves within the AOA at 5\% prevalence, from raw SDM output (gold) and recalibrated probabilities (green), with treat-all and treat-none references. Cox calibration slope: whole evaluation set 0.84; AOA 0.68. Points outside the AOA are omitted (too few presences).}\label{fig-calibration}
+\end{figure}
+\efloatseparator
+ 
+\begin{figure}
+\centering
+\pandocbounded{\includegraphics[keepaspectratio,alt={TO UPDATE SURFACE. Patch prioritisation in the three spatially structured populations.}]{UnderstandingBenefitsModelsLandManagement_files/d9ed4db94cc22307159e59f4a3a94f470895dbdc.png}}
+\caption{TO UPDATE SURFACE. Patch prioritisation in the three spatially structured populations.}\label{fig-ranked}
+\end{figure}

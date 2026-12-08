@@ -18,6 +18,10 @@ output:
     toc: false
     number_sections: false
     fig_caption: true
+  bookdown::word_document2:
+    toc: false
+    number_sections: false
+    fig_caption: true
 csl: "../citations/journal-of-applied-ecology.csl"
 bibliography: "../citations/citations.bib"
 link-citations: true
@@ -534,9 +538,9 @@ All analysis code and occurrence data for this manuscript are available on [GitH
 
 ## target reviewers:
 
-Helen Sofaer
-Jenica Allen
-Tom Kaye 
+Helen Sofaer  
+Jenica Allen  
+Tom Kaye  
 
 \singlespace
 
