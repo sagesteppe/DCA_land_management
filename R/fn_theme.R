@@ -54,8 +54,8 @@ theme_cda <- function(base_size = 11, legend = "bottom") {
 scale_linetype_reference <- function() {
   ggplot2::scale_linetype_manual(
     values = c(
-      "Survey all (treat-all)" = "12",
-      "Survey none (treat-none)" = "solid"
+      "Treat all" = "12",
+      "Treat none" = "solid"
     ),
     guide = "none"
   )

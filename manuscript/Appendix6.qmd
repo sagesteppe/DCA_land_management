@@ -33,7 +33,8 @@ A decision curve therefore cannot reveal spatially structured mis-prediction.
 Here we give a simple diagnostic for such structure, and apply it to the example model.
 
 **Experiment.** The model predicts the probability of *suitable habitat*, not occupancy, so an observed absence at a high-suitability site could in principle be suitable but unoccupied rather than a model error.
-Our field points are reviewed presences and absences within the surveyed clusters, not the pseudo-absence candidates used as model inputs; because these absences sit close to known occurrences they are unlikely to be dispersal-limited, so an absence reflects genuine unsuitability and the observed-minus-predicted difference ($y - \hat p$) is a meaningful residual.
+Our field points are reviewed presences and absences within the surveyed clusters, not the pseudo-absence candidates used as model inputs.
+Because these absences sit close to known occurrences they are unlikely to be dispersal-limited, so an absence reflects genuine unsuitability and the observed-minus-predicted difference ($y - \hat p$) is a meaningful residual.
 A positive difference is a site the model *under*-rates (occupied, low predicted suitability); a negative one is a site it *over*-rates.
 We first mapped these signed differences to see their magnitude and sign directly, then asked whether they are spatially structured by fitting an empirical variogram.
 If residuals are autocorrelated, the structured part can be interpolated by residual (regression) kriging into a bias-correction surface and used to re-rank or flag management units; if they are not, there is nothing to interpolate and the exercise stops there.
@@ -141,7 +142,7 @@ There was no spatial structure in the residuals to interpolate.
 
 Two caveats bound the result.
 The predictions are read from the surface the model was trained on, so these are **in-sample** residuals and understate the true error.
-The evaluation partition from the train/evaluation split will replace them when that file is recovered (see note below).
+The evaluation partition from the train/evaluation split will replace them when that file is recovered.
 The field sample is confined to two small survey clusters, so this speaks only to within-cluster scales below about 2 km, not to spatial bias at broad scales or unsurveyed landscape.
 This is the same coverage limit that defines the area of applicability (Appendix 4).
 

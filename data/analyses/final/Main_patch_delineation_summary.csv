@@ -1,2 +1,2 @@
-"sens_spec","delta","min_area","n_patches","n_occupied","n_points","n_points_off"
-0.1125,0.03,500,131800,21,455,24
+"sens_spec","delta","min_area","n_patches","n_occupied","n_points","n_points_off","n_units","n_units_occ","n_split","n_patches_aoa","n_units_aoa","n_units_occ_aoa","n_split_aoa"
+0.1125,0.03,500,131800,21,455,24,147473,159,1208,4364,12911,153,424

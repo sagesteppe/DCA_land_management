@@ -239,6 +239,7 @@ p_band
 ```
 
 **Conclusion.**
-A decision curve reconstructed from a single reported PR-AUC should not be drawn as a bare line: the metric moves by a few points between train/evaluation partitions, and that movement propagates through $\mu$ into the curve.
+A decision curve reconstructed from a single reported PR-AUC should not be drawn as a bare line. 
+The metric moves by a few points between train/evaluation partitions, and that movement propagates through $\mu$ into the curve.
 Because the PR-AUC spread is near-constant across design ratios, a single pooled default (the partition-to-partition standard deviation of the reported PR-AUC) gives a defensible plausibility band without raw predictions or a model object.
 Where the band's lower edge stays clear of treat-all and treat-none, as for the example model here, the recommendation survives the uncertainty and the summary route can stand in for the per-point bootstrap it is shown to match.

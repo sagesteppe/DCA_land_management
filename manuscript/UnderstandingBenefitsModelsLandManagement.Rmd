@@ -423,10 +423,11 @@ However, a correction using kriging regression, with bootstrap replicates, on th
 
 ### Patch Formulation 
 
-One critical component of DCA remains unaddressed.  
+One critical component of DCA remains unaddressed. 
 Thus far, we have shown the utility of the models with reference to the landscape, but not for individual decisions. 
 The rationale above assumes a continuous landscape; however, survey work and decisions are unlikely to span the entire surface. 
-Further modifications to the DCA framework must be made to accommodate the structure of a landscape. Models are built from pixels, but managers act on units, often defined by watersheds.
+Further modifications to the DCA framework must be made to accommodate the structure of a landscape. 
+Models are built from pixels, but managers act on units, often defined by watersheds.
 
 Here we show the benefit of using an SDM to visit discrete units of its prediction.
 
@@ -436,15 +437,22 @@ Here we show the benefit of using an SDM to visit discrete units of its predicti
 patch_summary <- read.csv(file.path('..', 'data', 'analyses', 'final', 'Main_patch_delineation_summary.csv'))
 sens_spec <- patch_summary$sens_spec
 delta     <- patch_summary$delta
-n_patches <- patch_summary$n_patches
+min_area  <- patch_summary$min_area
+fmt       <- function(x) format(x, big.mark = ',', trim = TRUE)
+n_patches_all <- fmt(patch_summary$n_patches)
+# only units inside the AOA are ranked, so the counts reported are the in-AOA subset
+n_patches <- fmt(patch_summary$n_patches_aoa)
+n_units   <- fmt(patch_summary$n_units_aoa)
+n_split   <- fmt(patch_summary$n_split_aoa)
+n_occ     <- fmt(patch_summary$n_units_occ_aoa)
 ```
 
 We delineate patches on the example model's probability surface as follows. 
 The surface is binarised at the sensitivity–specificity threshold, and a marker-controlled watershed is run on the masked surface: high-probability cores separated by a probability drop of at least the prominence `delta` (= `r delta`) remain distinct patches, even where that neck never crosses the binary threshold (Appendix 7).
 These segments follow the prediction surface rather than true watersheds.
-Suitable cells with no interior core fall back to rook's case connected-component labelling, so small patches keep an identity, and patches at or below a minimum area are then dropped as un-surveyable slivers, yielding `r n_patches` candidate patches.
-Patches above a size threshold are then subdivided into smaller survey units: the surface is cut into suitability bands, small band pieces are merged into their neighbours, and any unit still above a maximum size is split geometrically, yielding XX survey units.
-Units known to be occupied are tagged, and the remainder are the discrete (albeit often adjacent) candidates for treatment or, in most of our work, survey.
+Suitable cells with no interior core fall back to rook's case connected-component labelling, so small patches keep an identity, and patches at or below a minimum area (`r min_area` m²) are then dropped as un-surveyable slivers, yielding `r n_patches_all` patches across the landscape, `r n_patches` of them within the AOA.
+Patches above a size threshold (20 acres) are then subdivided into smaller survey units (`r n_split` patches): the surface is cut into suitability bands, small band pieces are merged into their neighbours, and any unit still above a maximum size is split geometrically to at most 20 acres, yielding `r n_units` survey units within the AOA.
+Units known to be occupied (`r n_occ`) are tagged, and the remainder are the discrete (albeit often adjacent) candidates for treatment or, in most of our work, survey.
 Scoring each unit against ground-truth presences, and confirming the stability of the unit-level DCA across a reasonable `delta` range, will follow once real threshold and ground-truth values are joined in.
 
 ### Combining Expert Opinions and the Model
@@ -466,7 +474,9 @@ The formulations of each term are detailed in Appendix 8.
 While we consider expert opinion the most suitable source for determining how to distribute resources (e.g. field crews) to locations, this evidence-backed heuristic allows efficient, formal documentation and weighing of many considerations.
 This minimises the time a manager requires to evaluate and document how they partition their resources.
 
-~~ HERE ADD A FIGURE OF RANKED PATCHES, AND SOME ROUTES BETWEEN THEM 
+
+![TO UPDATE SURFACE. Patch prioritisation in the three spatially structured populations. ](../figures/suitability_rank_map.png){#fig-ranked}
+
 
 
 # Using DCA in Management Decisions
@@ -501,7 +511,7 @@ The authors have no funding to report.
 
 ## Ethics Statement
 
-R.C.B. is a consultant. 
+No plants were harmed in the writing of this manuscript.
 
 ## Conflicts of Interest
 

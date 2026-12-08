@@ -373,7 +373,13 @@ write.csv(
   with(banded$summary,
        data.frame(
         sens_spec, delta, min_area, n_patches,
-        n_occupied = n_patches_occ, n_points, n_points_off
+        n_occupied = n_patches_occ, n_points, n_points_off,
+        n_units, n_units_occ, n_split,
+        # in-AOA subset: the units actually ranked (see rank-score chunk)
+        n_patches_aoa = length(unique(banded$units$patch[banded$units$in_aoa])),
+        n_units_aoa   = sum(banded$units$in_aoa),
+        n_units_occ_aoa = sum(banded$units$in_aoa & banded$units$occupied),
+        n_split_aoa   = sum(table(banded$units$patch[banded$units$in_aoa]) > 1)
         )
       ),
   file.path(HERE, "data", "analyses", "final", "Main_patch_delineation_summary.csv"), row.names = FALSE)
@@ -427,6 +433,7 @@ Each in-AOA unit is scored with the RankIndex (Dg + Dr + S + A + C + P; `lsed::r
 This chunk is the whole recipe and runs only if `unit_rankindex.gpkg` is absent; delete that file to re-score.
 Inputs: the banded units above, the Pr surface, the iteration-2 presences, GBIF target-group records (cached; a fresh pull needs a free GBIF account, `GBIF_USER`, `GBIF_PWD`, `GBIF_EMAIL`), the OSM road and trail network (pulled from Overpass if absent, no account, resumable), and a ~90 m DEM built from the USGS 3DEP 1 arc-second tiles in `data/raster/dem_1arc/`.
 Only units inside the AOA are ranked, since outside it the suitability surface is extrapolating.
+Units already surveyed (a presence or a 2024-2026 field absence falls in them) are flagged in `status` and left out of the ranking, so the ranks run over the remaining candidates only.
 
 ```{r rank-score}
 #| include: false
@@ -439,6 +446,7 @@ if (!file.exists(rank_gpkg)) local({
   pr_path    <- file.path(HERE, "data", "raster", "prediction_surfaces", "1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif")
   dem_path   <- file.path(HERE, "data", "raster", "dem_90m.tif") # real ~90 m elevation (NOT patch_intermediates/patch-dem.tif, a hydrology-conditioned surface)
   occ_path   <- file.path(HERE, "data", "example_model", "occurrences", "3m-presence-iter2.gpkg")
+  abs_path   <- file.path(HERE, "data", "example_model", "field_absences_2024-2026.gpkg")
   gbif_path  <- file.path(HERE, "data", "example_model", "occurrences", "gbif_tracheophyta_1990.gpkg")
   osm_path   <- file.path(vec, "osm_network_aoa.gpkg")
   osm_cache  <- file.path(vec, "osm_net_aoa_cache")
@@ -465,7 +473,13 @@ if (!file.exists(rank_gpkg)) local({
   message(sprintf("%d in-AOA units (%.1f km2)", nrow(units), sum(as.numeric(sf::st_area(units))) / 1e6))
 
   suit <- terra::rast(pr_path)
-  occ  <- sf::st_geometry(sf::st_transform(sf::st_read(occ_path, quiet = TRUE), crs_work)) |> sf::st_sf()
+  ## Ground-truthed points in one object with a presence flag: the presences are the Dg/Dr sources, and
+  ## units holding any point are marked present/absent and taken out of the ranking (lsed `surveyed`).
+  pts <- function(path, flag) {
+    g <- sf::st_geometry(sf::st_transform(sf::st_read(path, quiet = TRUE), crs_work))
+    sf::st_sf(occ = rep(flag, length(g)), geometry = g)
+  }
+  surveyed <- rbind(pts(occ_path, TRUE), pts(abs_path, FALSE))
   origin <- sf::st_sf(geometry = sf::st_sfc(sf::st_point(origin_lonlat), crs = 4326)) |> sf::st_transform(crs_work)
 
   ## GBIF records (S): reuse the cached file; request a fresh bulk download only if absent.
@@ -512,7 +526,7 @@ if (!file.exists(rank_gpkg)) local({
 
   ## ---- score ---------------------------------------------------------------
   ranked <- lsed::rank_calculate(
-    units, occ = occ, suitability = suit,
+    units, surveyed = surveyed, suitability = suit,
     records = records, network = network, origin = origin, dem = terra::rast(dem_path),
     area_col = "acres", prob_col = "prob_mean",
     cluster_eps_km = cluster_eps_km, cores = cores
@@ -528,257 +542,60 @@ if (!file.exists(rank_gpkg)) local({
 
 ### Suitability Ranking plot
 
-```{r}
-## Manually chosen zoom windows for the density figure's inset panels, read
-## off a basemap in WGS84 lon/lat - each entry is NW corner then SE corner
-## (lat, lon). Kept in WGS84 here; reprojected to the raster's CRS wherever
-## they're actually used to crop (see `zoom_bbs` below).
-zoom_corners <- list(
-  gothic = c(
-    nw_lat = 39.015000, nw_lon = -107.035000, 
-    se_lat = 39.012500, se_lon = -107.000000
-    ),
-  coche  = c(
-    nw_lat = 38.177820, nw_lon = -106.699000, 
-    se_lat = 38.178700, se_lon = -106.698950
-    ),
-  antero = c(
-    nw_lat = 38.984090, nw_lon = -105.990000, 
-    se_lat = 38.974038, se_lon = -105.977000
-    )
-)
-
-zoom_bbs_ll <- lapply(zoom_corners, function(z) {
-  sf::st_bbox(
-    c(xmin = z[['nw_lon']], xmax = z[['se_lon']], ymin = z[['se_lat']], ymax = z[['nw_lat']]),
-    crs = 4326
-  )
-})
-
-```
+The figure is built by `rank_map()` in `R/fn_rankmap.R`: the landscape (A) with the focal regions boxed, and the units coloured by priority rank (log10; rank 1 = highest) over an OpenStreetMap basemap in the three focal regions (B-D), with iteration-2 presences on every panel.
 
 ```{r rank-panels}
 #| include: false
-
-## Final unit-level prioritisation (rank 1 = highest priority). Units are the
-## banded subpatches scored in unit_rankindex.gpkg (rank-score chunk above).
-units <- sf::st_read(rank_gpkg, quiet = TRUE)
-## full domain + the three focal regions. 'coche' box was shifted 8 km west and padded 2 km N/S.
+## full domain + the three focal regions, from bboxes_for_manuscript.gpkg ('coche' box was
+## shifted 8 km west and padded 2 km N/S); row order is gothic, coche, antero.
 bbs_sf <- sf::st_read(
-  file.path(
-    HERE, "data", "prioritisation", "vector", "bboxes_for_manuscript.gpkg"
-    ),
-  quiet = TRUE
+  file.path(HERE, "data", "prioritisation", "vector", "bboxes_for_manuscript.gpkg"), quiet = TRUE)
+region_names  <- c("gothic", "coche", "antero")
+region_labels <- c(gothic = "Gothic", coche = "Cochetopa", antero = "Antero")
+## Trim each box in metres (UTM 13N, so the distances are true; 3857 units are inflated at this
+## latitude), then take it to web mercator for the basemap. Offsets are metres to move each edge
+## inwards: c(west, east, south, north).
+trim_m <- list(
+  gothic = c(0,    0,    0,    0),
+  coche  = c(5000, 3000, 1000, 0),
+  antero = c(2000, 0,    0,    2000)
 )
-region_names <- c("gothic", "coche", "antero")
-region_labels <- c(
-  gothic = "Gothic", 
-  coche = "Cochetopa", 
-  antero = "Antero"
-  )
-bbs_web <- setNames(
-  lapply(
-    1:3, function(i) sf::st_bbox(sf::st_transform(bbs_sf[i, ], 3857))
-    ), 
-  region_names
-)
-## full-domain panel = extent of the prediction (Pr) surface, not of the units
-pr_tif   <- file.path(
-  HERE, "data", "raster", "prediction_surfaces", "1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif"
-  )
-full_web <- sf::st_bbox(
-  sf::st_transform(
-    sf::st_as_sfc(
-      sf::st_bbox(
-        terra::rast(pr_tif))), 3857)
-)
-
-bbs_tags <- c(gothic = "B", coche = "C", antero = "D")
-
-## Full-domain basemap: the prediction (Pr) surface, block-aggregated 4x with max (keeps small hot spots visible)
-pr_agg <- file.path(
-  HERE, "data", "raster", "cache", "Pr_agg4max_3857.tif"
-) # cached: re-aggregating the 6374 x 5746 surface is the slow step
-
-if (!file.exists(pr_agg) || file.mtime(pr_agg) < file.mtime(pr_tif)) {
-  dir.create(dirname(pr_agg), showWarnings = FALSE, recursive = TRUE)
-  terra::rast(pr_tif) |> terra::aggregate(fact = 4, fun = "max", na.rm = TRUE) |>
-    terra::project("EPSG:3857", method = "near") |>
-    terra::writeRaster(pr_agg, overwrite = TRUE)
+trim_bb <- function(i, nm) {
+  b <- sf::st_bbox(sf::st_transform(bbs_sf[i, ], 32613))
+  o <- trim_m[[nm]]
+  b[c("xmin", "xmax", "ymin", "ymax")] <- b[c("xmin", "xmax", "ymin", "ymax")] + c(o[1], -o[2], o[3], -o[4])
+  sf::st_bbox(sf::st_transform(sf::st_as_sfc(b), 3857))
 }
-pr_web <- terra::rast(pr_agg)
-names(pr_web) <- "Pr"
+bbs_web <- setNames(Map(trim_bb, 1:3, region_names), region_names)
 
-## Full-domain overlays: iteration-2 presence points and the AOA boundary (AOA == 1 is inside).
-pres_web <- sf::st_transform(
-  sf::st_read(
-    file.path(HERE, "data", "example_model", "occurrences", "3m-presence-iter2.gpkg"), quiet = TRUE), 
-  3857)
-aoa_r    <- terra::rast(
-  file.path(HERE, "data", "raster", "prediction_surfaces", "1arc-Iteration1-PA1:25DO:0-Seed5401-AOA.tif")
-)
-## keep only the main AOA blobs: largest polygons first, until they hold >= 90% of the AOA area
-aoa_poly <- terra::as.polygons(terra::classify(aoa_r, cbind(0, NA)), dissolve = TRUE) |>
-  sf::st_as_sf() |> 
-  sf::st_cast("POLYGON") |> 
-  sf::st_transform(3857)
-
-aoa_poly <- aoa_poly[order(-as.numeric(sf::st_area(aoa_poly))), ]
-aoa_cum  <- cumsum(
-  as.numeric(sf::st_area(aoa_poly))
-  ) / 
-    sum(as.numeric(sf::st_area(aoa_poly))
-  )
-aoa_web  <- sf::st_boundary(aoa_poly[seq_len(which(aoa_cum >= 0.9)[1]), ])
-
-## continuous fill on the final rank (log10: the best-ranked units are few and
-## would otherwise vanish against the long tail). Worst drawn first so the top
-## ranks sit on top.
-units <- units[order(-units$rank), ]
-units_web <- sf::st_transform(units, 3857)
-rank_cols <- c("#67000d", "#d7301f", "#fc8d59", "#fdbb84", "#969696")  # rank 1 -> worst
-
-## OSM tiles, cached on disk so re-knitting doesn't re-download
-tile_dir <- file.path(HERE, "data", "raster", "basemap_tiles")
-dir.create(tile_dir, showWarnings = FALSE, recursive = TRUE)
-## maptiles also caches stitched/cropped composites, which go stale when a panel extent is edited
-## (the old crop gets reused). Drop them; the individual tile PNGs stay cached.
-unlink(
-  list.files(
-    file.path(
-      tile_dir, "OpenStreetMap"), pattern = "\\.tif(\\.aux\\.xml)?$", full.names = TRUE)
-  )
-)
-get_basemap <- function(bb, zoom) {
-  maptiles::get_tiles(sf::st_as_sfc(bb), provider = "OpenStreetMap", zoom = zoom,
-                      crop = TRUE, project = FALSE, cachedir = tile_dir, verbose = FALSE)
-}
-
-rank_panel <- function(bb, zoom, label, units_sf = units_web, boxes = NULL, tags = NULL,
-                       north_arrow = FALSE, hint = 0.25, overlays = NULL, base = NULL) {
-  p <- ggplot() +
-    (if (is.null(base)) tidyterra::geom_spatraster_rgb(data = get_basemap(bb, zoom), maxcell = 5e6) else base) +
-    geom_sf(data = units_sf, aes(fill = rank), colour = NA, alpha = 1) +
-    scale_fill_gradientn(
-      colours = rank_cols, transform = "log10", name = "Priority rank",
-      limits = range(units$rank), breaks = c(1, 10, 100, 1000, 10000),
-      labels = scales::label_comma(),
-      guide = guide_colourbar(barwidth = unit(4.5, "cm"), barheight = unit(0.4, "cm"))
-      ) +
-    overlays +
-    coord_sf(
-      xlim = bb[c("xmin", "xmax")], 
-      ylim = bb[c("ymin", "ymax")], 
-      expand = FALSE, crs = 3857
-      ) +
-    annotation_scale(location = "bl", width_hint = hint, text_cex = 0.7) +
-    labs(subtitle = label) +
-    theme_void(base_size = 10) +
-    theme(
-      panel.border = element_rect(colour = "grey30", fill = NA), 
-      plot.subtitle = element_text(face = "bold")
-      )
-  if (!is.null(boxes)) {
-    for (nm in names(boxes)) {
-      b <- boxes[[nm]]
-      p <- p + annotate("rect", xmin = b[["xmin"]], xmax = b[["xmax"]], ymin = b[["ymin"]], ymax = b[["ymax"]],
-                        fill = NA, colour = "black", linewidth = 0.5) +
-        annotate("label", x = b[["xmin"]], y = b[["ymax"]], label = tags[[nm]], size = 3, hjust = 1, vjust = 0,
-                 linewidth = 0, label.padding = unit(1, "pt"), fill = alpha("white", 0.8))
-    }
-  }
-  if (north_arrow) p <- p + annotation_north_arrow(location = "tr", style = north_arrow_minimal(), height = unit(0.8, "cm"))
-  p
-}
-
-## crop units to each panel so geom_sf only draws what is visible
-crop_units <- function(bb) sf::st_filter(units_web, sf::st_as_sfc(bb))
-
-full_overlays <- list(
-  geom_sf(data = aoa_web, aes(colour = "AOA boundary"), linewidth = 0.3, fill = NA, show.legend = "line"),
-  geom_sf(data = pres_web, aes(colour = "Presence (iteration 2)"), size = 0.6, show.legend = "point"),
-  scale_colour_manual(
-    name = NULL, values = c("AOA boundary" = "#1f4e9c", "Presence (iteration 2)" = "#111111"),
-    guide = guide_legend(
-      order = 2, 
-      override.aes = list(
-        linetype = c(1, 0), shape = c(NA, 16), 
-        linewidth = c(0.6, NA), size = c(NA, 1.5)
-        )
-      )
-    )
-)
-full_base <- list(
-  tidyterra::geom_spatraster(data = pr_web, aes(fill = Pr), maxcell = 5e6, na.rm = TRUE),
-  ## diverging about the equal sens/spec threshold (0.1125, Platt scale; as in the patch-delineation chunk)
-  scale_fill_gradientn(
-    colours = c("#a99bc4", "#d9d2e6", "#f6f6f2", "#a9ddd2", "#4fa39a", "#17676b"),
-    values = c(0, 0.056, 0.1125, 0.4, 0.7, 1), limits = c(0, 1),
-    breaks = c(0, 0.1125, 0.5, 1), labels = c("0", "0.11", "0.5", "1"),
-    na.value = "transparent", name = "Suitability (Pr)",
-    guide = guide_colourbar(
-      order = 1, barwidth = unit(4.5, "cm"), barheight = unit(0.4, "cm"))
-    ),
-  ggnewscale::new_scale_fill()
+pred_dir <- file.path(HERE, "data", "raster", "prediction_surfaces")
+p_rank <- rank_map(
+  units     = sf::st_read(rank_gpkg, quiet = TRUE), # banded subpatches scored by the rank-score chunk
+  presences = sf::st_read(
+    file.path(HERE, "data", "example_model", "occurrences", "3m-presence-iter2.gpkg"), quiet = TRUE),
+  pr_tif    = file.path(pred_dir, "1arc-Iteration1-PA1:25DO:0-Seed5401-Pr.tif"),
+  aoa_tif   = file.path(pred_dir, "1arc-Iteration1-PA1:25DO:0-Seed5401-AOA.tif"),
+  insets    = bbs_web,
+  labels    = region_labels,
+  tags      = c(gothic = "B", coche = "C", antero = "D"),
+  tile_dir  = file.path(HERE, "data", "raster", "basemap_tiles"),
+  pr_cache  = file.path(HERE, "data", "raster", "cache", "Pr_agg4max_3857.tif"),
+  threshold = 0.1125 # equal sens/spec, Platt scale (as in the patch-delineation chunk)
 )
 
-p_full   <- rank_panel(
-  full_web, 9, "Full domain", boxes = bbs_web, tags = bbs_tags, hint = 0.2,
-  overlays = full_overlays, base = full_base
-)
-p_gothic <- rank_panel(
-  bbs_web$gothic, 12, region_labels[["gothic"]],
-  crop_units(bbs_web$gothic), north_arrow = TRUE
-)
-p_coche  <- rank_panel(
-  bbs_web$coche,  12, region_labels[["coche"]],  
-  crop_units(bbs_web$coche)
-)
-p_antero <- rank_panel(
-  bbs_web$antero, 12, region_labels[["antero"]], 
-  crop_units(bbs_web$antero)
-)
-
-## Layout: A (overview) over B (Gothic) on the left, C (Cochetopa) over D (Antero) on the
-## right. Each panel is a fixed-aspect map, so sizes come from the panels' own aspect ratios
-## (no dead white bands): the left column has width 2, and the right column's width is solved
-## so that C + D fill the top two-thirds of the column, leaving the bottom third for the legend.
-## Recomputed from the extents, so manual tweaks to the B-D windows flow through.
-asp <- function(b) unname((b["xmax"] - b["xmin"]) / (b["ymax"] - b["ymin"]))
-h_left  <- 2 / c(asp(full_web), asp(bbs_web$gothic))            # heights at column width 2
-inv_r   <- 1 / c(asp(bbs_web$coche), asp(bbs_web$antero))       # heights per unit of right-column width
-w_right <- (2 / 3) * sum(h_left) / sum(inv_r)
-rows <- 300
-scl  <- rows / sum(h_left)
-a_end <- round(h_left[1] * scl)
-c_end <- round(inv_r[1] * w_right * scl); d_end <- round(sum(inv_r) * w_right * scl)
-layout <- c(
-  patchwork::area(1, 1, a_end, 1), patchwork::area(a_end + 1, 1, rows, 1),
-  patchwork::area(1, 2, c_end, 2), patchwork::area(c_end + 1, 2, d_end, 2),
-  patchwork::area(d_end + 1, 2, rows, 2)
-)
-p_rank <- (p_full + p_gothic + p_coche + p_antero + patchwork::guide_area()) +
-  plot_layout(design = layout, widths = c(2, w_right), guides = "collect") +
-  plot_annotation(tag_levels = list(c("A", "B", "C", "D", ""))) &
-  theme(legend.position = "bottom", legend.title.position = "top", legend.box = "vertical")
-
-ggsave(
-  file.path(
-    HERE, "figures", "suitability_rank_map.png"
-  ), 
-  p_rank, width = 10, height = 10, dpi = 300, bg = "white"
-)
+ggsave(file.path(HERE, "figures", "suitability_rank_map.png"),
+       p_rank, width = 10, height = 10, dpi = 300, bg = "white")
 ```
 
 ```{r}
 #| label: fig-rank-map
-#| fig-cap: "Final prioritisation of survey units, coloured by priority rank on a log scale (rank 1 = highest) over an OpenStreetMap basemap. (A) Full domain with the focal regions boxed; (B) Gothic; (C) Cochetopa; (D) Antero."
+#| fig-cap: "Final prioritisation of survey units, coloured by priority rank on a log scale (rank 1 = highest) over an OpenStreetMap basemap. (A) The landscape with the focal regions boxed and known presences shown; (B) Gothic; (C) Cochetopa; (D) Antero, with presences in B-D. Units already surveyed are excluded from the rank palette: green where a known presence falls in the unit, purple where only field absences (2024-2026) do."
 p_rank
 ```
 
 ```{r cleanup-rank}
 #| include: false
-rm(units, units_web, pr_web, full_base, pres_web, aoa_r, aoa_poly, aoa_cum, aoa_web, full_overlays, pr_tif, bbs_sf, bbs_web, full_web, p_full, p_gothic, p_coche, p_antero, p_rank)
+rm(bbs_sf, bbs_web, region_names, region_labels, pred_dir, p_rank)
 invisible(gc())
 ```
 
